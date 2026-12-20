@@ -1,0 +1,326 @@
+"""디스코드 상호작용 어댑터 (Lambda 함수 URL로 호출됨).
+
+1. 디스코드 서명(Ed25519) 검증
+2. PING(type 1) 응답 — 디스코드 포털에 URL을 등록할 때 이 검증을 통과해야 한다
+3. 슬래시 명령(type 2)을 core로 넘기고 결과를 디스코드 응답 형식으로 변환
+
+디스코드는 3초 안에 응답이 없으면 "애플리케이션이 응답하지 않았어요"를 띄운다.
+그래서 /ping 외의 명령은
+  (1) 바로 "생각 중…"(type 5)으로 답하고
+  (2) 같은 Lambda를 비동기로 한 번 더 불러 실제 처리를 한 뒤
+  (3) 디스코드 웹훅으로 "생각 중…" 메시지를 결과로 바꾼다.
+
+같은 함수 URL의 /github 경로로는 깃허브 웹훅(백준허브 커밋)이 들어온다.
+→ 오늘 미션에서 푼 문제를 ✅로 바꾸고 아침 미션 메시지를 고친다.
+"""
+
+import base64
+import json
+import os
+import urllib.request
+
+from nacl.exceptions import BadSignatureError
+from nacl.signing import VerifyKey
+
+from core.commands import handle_command
+
+_VERIFY_KEY = VerifyKey(bytes.fromhex(os.environ["DISCORD_PUBLIC_KEY"]))
+
+PING = 1
+APPLICATION_COMMAND = 2
+MODAL_SUBMIT = 5
+RESPONSE_PONG = 1
+RESPONSE_MESSAGE = 4
+RESPONSE_DEFERRED = 5  # "봇이 생각 중…" 표시 후 나중에 내용을 채운다
+DISCORD_API = "https://discord.com/api/v10"
+IMMEDIATE_COMMANDS = {"ping"}  # 외부 호출이 없어 바로 답할 수 있는 명령
+FLAG_EPHEMERAL = 64  # 명령한 사람에게만 보이는 응답
+
+# 콜드 스타트 때 한 번만 만든다. 테스트에서는 이 변수를 가짜로 바꾼다.
+_deps: dict = {}
+
+
+def _get_deps() -> dict:
+    if not _deps:
+        from core.repo import Repo
+        from core.solvedac import SolvedAcClient
+        _deps.update(repo=Repo(), solvedac=SolvedAcClient(timeout=2.0))
+    return _deps
+
+
+def _invoke_async(function_name: str, payload: dict) -> None:
+    """같은 Lambda를 비동기(Event)로 호출. 응답을 기다리지 않는다."""
+    import boto3
+    boto3.client("lambda").invoke(
+        FunctionName=function_name,
+        InvocationType="Event",
+        Payload=json.dumps(payload, ensure_ascii=False).encode(),
+    )
+
+
+def _edit_original(application_id: str, token: str, content: str) -> None:
+    """'생각 중…' 메시지를 실제 결과로 바꾼다 (봇 토큰 불필요, 15분 안에만 가능)"""
+    req = urllib.request.Request(
+        f"{DISCORD_API}/webhooks/{application_id}/{token}/messages/@original",
+        data=json.dumps({"content": content}, ensure_ascii=False).encode(),
+        method="PATCH",
+        headers={"Content-Type": "application/json", "User-Agent": "DiscordBot (daily-study-bot, 0.1)"},
+    )
+    urllib.request.urlopen(req, timeout=10).close()
+
+
+def _run_interview_submit(job: dict, notion=None, ask=None, edit=None) -> str:
+    """면접 답변 채점 -> (통과하면) 미션 메시지 수정 -> 본인에게 결과 문구"""
+    import datetime as dt
+    from channels import discord
+    from core import interview, review
+    from core.mission import KST, mission_view, today_kst
+
+    if notion is None and os.environ.get("NOTION_TOKEN"):
+        from core.notion import NotionClient
+        notion = NotionClient()
+    out = interview.submit_answer(job["discord_id"], job["options"].get("track", ""),
+                                  job["options"].get("answer", ""), _get_deps()["repo"], notion,
+                                  ask or review.ask_ai, today_kst(), dt.datetime.now(KST).isoformat())
+    if out["updated"] and out.get("mission", {}).get("messageId"):
+        from core.tenancy import webhook_for
+        p, m = out["profile"] or {}, out["mission"]
+        url = webhook_for(_get_deps()["repo"], p, os.environ.get("DISCORD_WEBHOOK_URL"))
+        if url:
+            view = mission_view(job["discord_id"], today_kst(), m["items"], int(p.get("baseLevel") or 0) or None,
+                                streak=int(p.get("streak") or 0))
+            (edit or discord.edit)(url, m["messageId"], discord.mission_message(view))
+    return discord.grade_message(out["view"])
+
+
+def _interview_modal(discord_id: str, track: str) -> dict:
+    """오늘 질문을 찾아 입력 창에 보여 준다. 찾지 못해도 입력 창은 띄운다 (3초 제한)"""
+    from channels.discord import interview_modal
+    from core.interview import TRACKS, find_item
+    from core.mission import today_kst
+    question = None
+    try:
+        repo = _get_deps()["repo"]
+        uid = repo.find_user_id_by_discord(discord_id)
+        item = find_item(repo.get_mission(uid, today_kst()) if uid else None, track)
+        question = item["title"] if item else None
+    except Exception as e:
+        print(json.dumps({"level": "warn", "modal_lookup": repr(e)}))
+    return interview_modal(track, TRACKS[track]["label"], question)
+
+
+def _run_deferred(job: dict) -> dict:
+    if job.get("name") == "interview_submit":
+        try:
+            content = _run_interview_submit(job)
+        except Exception as e:
+            print(json.dumps({"level": "error", "command": "interview_submit", "error": repr(e)}))
+            content = "채점 중 문제가 생겼어요. 잠시 후 `/면접답변`으로 다시 제출해 주세요."
+        _edit_original(job["application_id"], job["token"], content)
+        return {"ok": True}
+    try:
+        content = handle_command(job["name"], job["discord_id"], job["options"],
+                                 base_url=job.get("base_url"), guild_id=job.get("guild_id"), **_get_deps())
+    except Exception as e:  # 어떤 오류든 사용자는 결과 메시지를 받아야 한다
+        print(json.dumps({"level": "error", "command": job.get("name"), "error": repr(e)}))
+        content = "처리 중 문제가 생겼어요. 잠시 후 다시 시도해 주세요."
+    _edit_original(job["application_id"], job["token"], content)
+    return {"ok": True}
+
+
+def github_push(headers: dict, body: str, repo, send_edit=None, send_post=None, enqueue=None) -> tuple[int, dict]:
+    """깃허브 웹훅 처리. (HTTP 상태, 응답 본문) 을 돌려준다"""
+    from channels import discord
+    from core.github import mark_done, matches, paths_from_push, solved_from_paths, verify_signature
+    from core.mission import KST, mission_view, today_kst
+    import datetime as dt
+
+    send_edit = send_edit or discord.edit
+    send_post = send_post or discord.post
+    try:
+        payload = json.loads(body)
+        full = payload["repository"]["full_name"].lower()
+    except (ValueError, KeyError, TypeError):
+        return 400, {"error": "bad payload"}
+
+    link = repo.find_github_link(full)
+    if not link:
+        return 404, {"error": "repository not linked"}
+    if not verify_signature(link["secret"], body.encode(), headers.get("x-hub-signature-256")):
+        return 401, {"error": "invalid signature"}
+
+    event = headers.get("x-github-event")
+    if event == "ping":
+        return 200, {"ok": True, "message": "connected"}
+    if event != "push":
+        return 200, {"ok": True, "ignored": event}
+
+    user_id, day = link["userId"], today_kst()
+    mission = repo.get_mission(user_id, day)
+    if not mission:
+        return 200, {"ok": True, "updated": 0}
+
+    items = mission["items"]
+    solved = solved_from_paths(paths_from_push(payload))
+    if not matches(items, solved):
+        return 200, {"ok": True, "updated": 0}
+
+    before = {(it.get("source"), int(it["id"])) for it in items if it.get("status") == "done"}
+    newly = mark_done(items, solved, dt.datetime.now(KST).isoformat())
+    if newly:
+        repo.update_mission_items(user_id, day, items)
+    # 이미 체크된 문제여도 메시지는 다시 그린다 (깃허브 'Redeliver'로 복구할 수 있게)
+    from core.tenancy import webhook_for
+    profile = repo.get_profile(user_id) or {}
+    webhook_url = webhook_for(repo, profile, os.environ.get("DISCORD_WEBHOOK_URL"))
+    if webhook_url and profile.get("discordId"):
+        view = mission_view(profile["discordId"], day, items, int(profile.get("baseLevel") or 0) or None,
+                                streak=int(profile.get("streak") or 0))
+        if mission.get("messageId"):
+            send_edit(webhook_url, mission["messageId"], discord.mission_message(view))
+        if newly and view["done"] == view["total"]:
+            send_post(webhook_url, discord.alert_message(
+                profile["discordId"], f"🎉 {{mention}} 오늘 미션 {view['total']}개를 모두 끝냈어요! 수고했어요"))
+
+    # 새로 푼 문제마다 AI 코드 리뷰를 비동기로 (깃허브는 10초 안에 응답을 받아야 해서)
+    from core.review import available_providers, solution_paths
+    if enqueue and newly and profile.get("discordId") and available_providers():
+        paths = paths_from_push(payload)
+        sha = payload.get("after") or (payload.get("head_commit") or {}).get("id")
+        for it in items:
+            key = (it.get("source"), int(it["id"]))
+            if it.get("status") == "done" and key in solved and key not in before:
+                files = solution_paths(paths, it["source"], int(it["id"]))
+                if files and sha:
+                    enqueue({"repo": full, "sha": sha, "path": files[0], "discord_id": profile["discordId"],
+                             "user_id": user_id,
+                             "title": it["title"], "problem_id": int(it["id"]), "level": it.get("level")})
+    return 200, {"ok": True, "updated": newly}
+
+
+def run_code_review(job: dict, send_post=None, fetch=None, ask=None, repo=None) -> dict:
+    """비동기로 불려서 리뷰를 만들고 채널에 올린다.
+    비동기 호출은 실패하면 AWS가 최대 2번 다시 부르므로, 같은 커밋·문제는 한 번만 리뷰한다."""
+    from channels import discord
+    from core import review
+    from core.mission import today_kst
+    from core.tenancy import ai_limit, webhook_for
+
+    send_post = send_post or discord.post
+    fetch = fetch or review.fetch_code
+    ask = ask or review.ask_ai
+    repo = repo or _get_deps()["repo"]
+    if not repo.claim_once(f"review#{job['repo']}#{job['sha']}#{job['problem_id']}"):
+        return {"ok": True, "duplicate": True}
+
+    profile = repo.get_profile(job["user_id"]) if job.get("user_id") else None
+    result, error = None, None
+    language = review.language_of(job["path"])
+    try:
+        if profile and not repo.consume_ai_quota(job["user_id"], today_kst(), ai_limit(profile)):
+            raise review.ReviewError("quota")
+        code = fetch(job["repo"], job["sha"], job["path"])
+        prompt = review.build_prompt(job["title"], job["problem_id"], job.get("level"), language, code)
+        result = ask(prompt)
+    except review.ReviewError as e:
+        error = e.code
+    except OSError as e:
+        print(json.dumps({"level": "error", "review": "fetch", "error": repr(e)}))
+        error = "fetch"
+    view = review.review_view(job["discord_id"], job["title"], result, error, language, job.get("problem_id"))
+    url = webhook_for(repo, profile, os.environ.get("DISCORD_WEBHOOK_URL"))
+    if url:
+        send_post(url, discord.review_message(view))
+    return {"ok": result is not None, "error": error}
+
+
+def _response(status: int, body: dict) -> dict:
+    return {
+        "statusCode": status,
+        "headers": {"Content-Type": "application/json"},
+        "body": json.dumps(body, ensure_ascii=False),
+    }
+
+
+def _verify(headers: dict, body: str) -> bool:
+    signature = headers.get("x-signature-ed25519")
+    timestamp = headers.get("x-signature-timestamp")
+    if not signature or not timestamp:
+        return False
+    try:
+        _VERIFY_KEY.verify(f"{timestamp}{body}".encode(), bytes.fromhex(signature))
+        return True
+    except (BadSignatureError, ValueError):
+        return False
+
+
+def _user_id(interaction: dict) -> str:
+    # 서버 안에서는 member.user, DM에서는 user 에 들어온다
+    user = (interaction.get("member") or {}).get("user") or interaction.get("user") or {}
+    return user.get("id", "unknown")
+
+
+def handler(event, context):
+    # 자기 자신이 비동기로 부른 경우 (함수 URL 요청에는 이 키가 최상위에 올 수 없다)
+    if "deferred" in event:
+        return _run_deferred(event["deferred"])
+    if "code_review" in event:
+        return run_code_review(event["code_review"])
+
+    headers = {k.lower(): v for k, v in (event.get("headers") or {}).items()}
+    body = event.get("body") or ""
+    if event.get("isBase64Encoded"):
+        body = base64.b64decode(body).decode("utf-8")
+
+    if event.get("rawPath", "/").rstrip("/") == "/github":
+        enqueue = lambda job: _invoke_async(context.function_name, {"code_review": job})  # noqa: E731
+        return _response(*github_push(headers, body, _get_deps()["repo"], enqueue=enqueue))
+
+    if not _verify(headers, body):
+        return _response(401, {"error": "invalid request signature"})
+
+    interaction = json.loads(body)
+
+    if interaction.get("type") == PING:
+        return _response(200, {"type": RESPONSE_PONG})
+
+    base_url = f"https://{(event.get('requestContext') or {}).get('domainName', '')}"
+
+    if interaction.get("type") == MODAL_SUBMIT:
+        data = interaction.get("data", {})
+        values = {c["custom_id"]: c.get("value", "") for row in data.get("components", [])
+                  for c in row.get("components", [])}
+        values["track"] = data.get("custom_id", "").split(":", 1)[-1]  # "interview:cs_basic"
+        _invoke_async(context.function_name, {"deferred": {
+            "name": "interview_submit", "discord_id": _user_id(interaction), "options": values,
+            "application_id": interaction["application_id"], "token": interaction["token"], "base_url": base_url,
+        }})
+        return _response(200, {"type": RESPONSE_DEFERRED, "data": {"flags": FLAG_EPHEMERAL}})
+
+    if interaction.get("type") == APPLICATION_COMMAND:
+        data = interaction.get("data", {})
+        name = data.get("name", "")
+        if name == "면접답변":  # 입력 창은 3초 안에 바로 띄워야 해서 즉시 응답
+            opts = {o["name"]: o.get("value") for o in data.get("options", [])}
+            track = opts.get("종류") or "cs_basic"
+            return _response(200, _interview_modal(_user_id(interaction), track))
+        options = {o["name"]: o.get("value") for o in data.get("options", [])}
+        if name in IMMEDIATE_COMMANDS:
+            content = handle_command(name, _user_id(interaction), options)
+            return _response(200, {
+                "type": RESPONSE_MESSAGE,
+                "data": {"content": content, "flags": FLAG_EPHEMERAL},
+            })
+
+        _invoke_async(context.function_name, {"deferred": {
+            "name": name,
+            "discord_id": _user_id(interaction),
+            "options": options,
+            "application_id": interaction["application_id"],
+            "token": interaction["token"],
+            "base_url": base_url,
+            "guild_id": interaction.get("guild_id"),  # DM이면 None (개인 모드)
+        }})
+        return _response(200, {"type": RESPONSE_DEFERRED, "data": {"flags": FLAG_EPHEMERAL}})
+
+    return _response(400, {"error": "unsupported interaction type"})
