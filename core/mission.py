@@ -1,0 +1,119 @@
+"""하루 미션 만들기와 메시지 문구. 채널과 무관하게 텍스트만 만든다."""
+
+import datetime as dt
+
+from core.recommend import load_sql_problems, pick_algorithm, pick_sql
+from core.tiers import DEFAULT_LEVEL, level_to_korean
+
+KST = dt.timezone(dt.timedelta(hours=9))  # 한국은 서머타임이 없어 고정 오프셋으로 충분
+WEEKDAYS = "월화수목금토일"
+
+
+def today_kst() -> dt.date:
+    return dt.datetime.now(KST).date()
+
+
+def boj_url(problem_id: int) -> str:
+    return f"https://www.acmicpc.net/problem/{problem_id}"
+
+
+def programmers_url(problem_id: int) -> str:
+    return f"https://school.programmers.co.kr/learn/courses/30/lessons/{problem_id}"
+
+
+def build_mission(client, profile: dict, day: dt.date, sql_problems: list[dict] | None = None,
+                  interview_questions: list[dict] | None = None) -> list[dict]:
+    base_level = int(profile.get("baseLevel") or DEFAULT_LEVEL)
+    items = [
+        {
+            "type": "algorithm",
+            "source": "boj",
+            "id": p["id"],
+            "title": p["title"],
+            "level": p["level"],
+            "label": p["label"],
+            "verifier": "github_commit",
+            "status": "todo",
+        }
+        for p in pick_algorithm(client, profile.get("solvedHandle") or profile["bojHandle"], base_level)
+    ]
+
+    sql = pick_sql(sql_problems if sql_problems is not None else load_sql_problems(), day)
+    if sql:
+        items.append({
+            "type": "sql",
+            "source": "programmers",
+            "id": sql["id"],
+            "title": sql["title"],
+            "level": sql.get("level"),
+            "label": "SQL",
+            "verifier": "github_commit",
+            "status": "todo",
+        })
+
+    for q in interview_questions or []:  # 인성 · CS 기본 · CS 심화
+        items.append({"type": "interview", "source": "notion" if q["track"] == "cs_advanced" else "bank",
+                      **q, "label": q["track"], "verifier": "ai_grade", "status": "todo"})
+    return items
+
+
+def progress_bar(done: int, total: int) -> str:
+    return "▰" * done + "▱" * (total - done)
+
+
+def time_left_text(now: dt.datetime) -> str:
+    """오늘 23:59까지 남은 시간 (KST)"""
+    now = now.astimezone(KST)
+    end = now.replace(hour=23, minute=59, second=59, microsecond=0)
+    minutes = max(0, int((end - now).total_seconds() // 60))
+    if minutes >= 60:
+        return f"{minutes // 60}시간 남음"
+    return f"{minutes}분 남음" if minutes else "마감"
+
+
+def mission_view(discord_id: str, day: dt.date, items: list[dict], base_level: int | None = None,
+                 now: dt.datetime | None = None, streak: int = 0) -> dict:
+    """채널과 무관한 '미션 카드' 데이터. 디스코드·슬랙·앱이 각자 모양으로 그린다."""
+    now = now or dt.datetime.now(KST)
+    done = sum(1 for it in items if it.get("status") == "done")
+    rows = []
+    for it in items:
+        if it["type"] == "algorithm":
+            rows.append({"text": it["title"], "meta": level_to_korean(it["level"]),
+                         "url": boj_url(it["id"]), "done": it.get("status") == "done"})
+        elif it["type"] == "interview":
+            from core.interview import TRACKS
+            t = TRACKS.get(it.get("track"), {"emoji": "🎤", "label": "면접"})
+            done = it.get("status") == "done"
+            meta = f"{t['emoji']} {t['label']}" + (f" · {it['score']}점" if done and it.get("score") is not None
+                                                  else " · `/면접답변`")
+            rows.append({"text": it["title"], "meta": meta, "url": None, "done": done})
+        elif it["type"] == "sql":
+            rows.append({"text": it["title"], "meta": f"SQL Lv{it['level']}" if it.get("level") else "SQL",
+                         "url": programmers_url(it["id"]), "done": it.get("status") == "done"})
+    return {
+        "mention": discord_id,
+        "title": f"📅 {day.month}/{day.day} ({WEEKDAYS[day.weekday()]}) 오늘의 미션",
+        "progress_bar": progress_bar(done, len(items)),
+        "done": done,
+        "total": len(items),
+        "time_left": time_left_text(now),
+        "rows": rows,
+        "empty": None if items else "오늘은 추천할 문제를 찾지 못했어요. `/등록`으로 백준 아이디와 기준 티어를 확인해 주세요.",
+        "streak": streak,
+        "footer": "백준허브로 제출하면 자동 체크 · 면접 질문은 `/면접답변`으로 답하면 AI가 채점해요" + (f" · 추천 기준 {level_to_korean(base_level)}" if base_level else ""),
+    }
+
+
+def format_mission(discord_id: str, day: dt.date, items: list[dict]) -> str:
+    lines = [f"📅 **{day.month}/{day.day} ({WEEKDAYS[day.weekday()]}) 오늘의 미션** <@{discord_id}> — 0/{len(items)}"]
+    for it in items:
+        if it["type"] == "algorithm":
+            lines.append(
+                f"☐ [{it['label']}] 백준 {it['id']} {it['title']} ({level_to_korean(it['level'])}) <{boj_url(it['id'])}>"
+            )
+        elif it["type"] == "sql":
+            lines.append(f"☐ [SQL] 프로그래머스 {it['title']} <{programmers_url(it['id'])}>")
+    if not items:
+        lines.append("오늘은 추천할 문제를 찾지 못했어요. 백준 아이디와 기준 티어를 확인해 주세요.")
+    return "\n".join(lines)

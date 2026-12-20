@@ -1,0 +1,642 @@
+{
+ "_comment": "프로그래머스 SQL 고득점 Kit 전체 106문제 (2026.12 기준). Lv1부터 순서대로, 같은 레벨 안에서는 카테고리를 번갈아 하루 1개씩. id는 .../lessons/{id}",
+ "start_date": "2026-12-20",
+ "problems": [
+  {
+   "id": 151136,
+   "title": "평균 일일 대여 요금 구하기",
+   "level": 1,
+   "category": "SELECT"
+  },
+  {
+   "id": 131697,
+   "title": "가장 비싼 상품 구하기",
+   "level": 1,
+   "category": "SUM, MAX, MIN"
+  },
+  {
+   "id": 131114,
+   "title": "경기도에 위치한 식품창고 목록 출력하기",
+   "level": 1,
+   "category": "IS NULL"
+  },
+  {
+   "id": 151138,
+   "title": "자동차 대여 기록에서 장기/단기 대여 구분하기",
+   "level": 1,
+   "category": "String, Date"
+  },
+  {
+   "id": 133024,
+   "title": "인기있는 아이스크림",
+   "level": 1,
+   "category": "SELECT"
+  },
+  {
+   "id": 59415,
+   "title": "최댓값 구하기",
+   "level": 1,
+   "category": "SUM, MAX, MIN"
+  },
+  {
+   "id": 59039,
+   "title": "이름이 없는 동물의 아이디",
+   "level": 1,
+   "category": "IS NULL"
+  },
+  {
+   "id": 157343,
+   "title": "특정 옵션이 포함된 자동차 리스트 구하기",
+   "level": 1,
+   "category": "String, Date"
+  },
+  {
+   "id": 133025,
+   "title": "과일로 만든 아이스크림 고르기",
+   "level": 1,
+   "category": "SELECT"
+  },
+  {
+   "id": 298515,
+   "title": "잡은 물고기 중 가장 큰 물고기의 길이 구하기",
+   "level": 1,
+   "category": "SUM, MAX, MIN"
+  },
+  {
+   "id": 59407,
+   "title": "이름이 있는 동물의 아이디",
+   "level": 1,
+   "category": "IS NULL"
+  },
+  {
+   "id": 298516,
+   "title": "한 해에 잡은 물고기 수 구하기",
+   "level": 1,
+   "category": "String, Date"
+  },
+  {
+   "id": 144853,
+   "title": "조건에 맞는 도서 리스트 출력하기",
+   "level": 1,
+   "category": "SELECT"
+  },
+  {
+   "id": 131528,
+   "title": "나이 정보가 없는 회원 수 구하기",
+   "level": 1,
+   "category": "IS NULL"
+  },
+  {
+   "id": 132201,
+   "title": "12세 이하인 여자 환자 목록 출력하기",
+   "level": 1,
+   "category": "SELECT"
+  },
+  {
+   "id": 293259,
+   "title": "잡은 물고기의 평균 길이 구하기",
+   "level": 1,
+   "category": "IS NULL"
+  },
+  {
+   "id": 132203,
+   "title": "흉부외과 또는 일반외과 의사 목록 출력하기",
+   "level": 1,
+   "category": "SELECT"
+  },
+  {
+   "id": 164673,
+   "title": "조건에 부합하는 중고거래 댓글 조회하기",
+   "level": 1,
+   "category": "SELECT"
+  },
+  {
+   "id": 131112,
+   "title": "강원도에 위치한 생산공장 목록 출력하기",
+   "level": 1,
+   "category": "SELECT"
+  },
+  {
+   "id": 59034,
+   "title": "모든 레코드 조회하기",
+   "level": 1,
+   "category": "SELECT"
+  },
+  {
+   "id": 59035,
+   "title": "역순 정렬하기",
+   "level": 1,
+   "category": "SELECT"
+  },
+  {
+   "id": 59036,
+   "title": "아픈 동물 찾기",
+   "level": 1,
+   "category": "SELECT"
+  },
+  {
+   "id": 59037,
+   "title": "어린 동물 찾기",
+   "level": 1,
+   "category": "SELECT"
+  },
+  {
+   "id": 59403,
+   "title": "동물의 아이디와 이름",
+   "level": 1,
+   "category": "SELECT"
+  },
+  {
+   "id": 59404,
+   "title": "여러 기준으로 정렬하기",
+   "level": 1,
+   "category": "SELECT"
+  },
+  {
+   "id": 59405,
+   "title": "상위 n개 레코드",
+   "level": 1,
+   "category": "SELECT"
+  },
+  {
+   "id": 131535,
+   "title": "조건에 맞는 회원수 구하기",
+   "level": 1,
+   "category": "SELECT"
+  },
+  {
+   "id": 276013,
+   "title": "Python 개발자 찾기",
+   "level": 1,
+   "category": "SELECT"
+  },
+  {
+   "id": 293258,
+   "title": "잔챙이 잡은 수 구하기",
+   "level": 1,
+   "category": "SELECT"
+  },
+  {
+   "id": 298517,
+   "title": "가장 큰 물고기 10마리 구하기",
+   "level": 1,
+   "category": "SELECT"
+  },
+  {
+   "id": 301646,
+   "title": "특정 형질을 가지는 대장균 찾기",
+   "level": 1,
+   "category": "SELECT"
+  },
+  {
+   "id": 131120,
+   "title": "3월에 태어난 여성 회원 목록 출력하기",
+   "level": 2,
+   "category": "SELECT"
+  },
+  {
+   "id": 131115,
+   "title": "가격이 제일 비싼 식품의 정보 출력하기",
+   "level": 2,
+   "category": "SUM, MAX, MIN"
+  },
+  {
+   "id": 133026,
+   "title": "성분으로 구분한 아이스크림 총 주문량",
+   "level": 2,
+   "category": "GROUP BY"
+  },
+  {
+   "id": 59410,
+   "title": "NULL 처리하기",
+   "level": 2,
+   "category": "IS NULL"
+  },
+  {
+   "id": 144854,
+   "title": "조건에 맞는 도서와 저자 리스트 출력하기",
+   "level": 2,
+   "category": "JOIN"
+  },
+  {
+   "id": 164672,
+   "title": "조건에 부합하는 중고거래 상태 조회하기",
+   "level": 2,
+   "category": "String, Date"
+  },
+  {
+   "id": 131536,
+   "title": "재구매가 일어난 상품과 회원 리스트 구하기",
+   "level": 2,
+   "category": "SELECT"
+  },
+  {
+   "id": 59038,
+   "title": "최솟값 구하기",
+   "level": 2,
+   "category": "SUM, MAX, MIN"
+  },
+  {
+   "id": 132202,
+   "title": "진료과별 총 예약 횟수 출력하기",
+   "level": 2,
+   "category": "GROUP BY"
+  },
+  {
+   "id": 273710,
+   "title": "ROOT 아이템 구하기",
+   "level": 2,
+   "category": "IS NULL"
+  },
+  {
+   "id": 131533,
+   "title": "상품 별 오프라인 매출 구하기",
+   "level": 2,
+   "category": "JOIN"
+  },
+  {
+   "id": 157342,
+   "title": "자동차 평균 대여 기간 구하기",
+   "level": 2,
+   "category": "String, Date"
+  },
+  {
+   "id": 273711,
+   "title": "업그레이드 된 아이템 구하기",
+   "level": 2,
+   "category": "SELECT"
+  },
+  {
+   "id": 59406,
+   "title": "동물 수 구하기",
+   "level": 2,
+   "category": "SUM, MAX, MIN"
+  },
+  {
+   "id": 151137,
+   "title": "자동차 종류 별 특정 옵션이 포함된 자동차 수 구하기",
+   "level": 2,
+   "category": "GROUP BY"
+  },
+  {
+   "id": 59046,
+   "title": "루시와 엘라 찾기",
+   "level": 2,
+   "category": "String, Date"
+  },
+  {
+   "id": 276034,
+   "title": "조건에 맞는 개발자 찾기",
+   "level": 2,
+   "category": "SELECT"
+  },
+  {
+   "id": 59408,
+   "title": "중복 제거하기",
+   "level": 2,
+   "category": "SUM, MAX, MIN"
+  },
+  {
+   "id": 59040,
+   "title": "고양이와 개는 몇 마리 있을까",
+   "level": 2,
+   "category": "GROUP BY"
+  },
+  {
+   "id": 59047,
+   "title": "이름에 el이 들어가는 동물 찾기",
+   "level": 2,
+   "category": "String, Date"
+  },
+  {
+   "id": 298518,
+   "title": "특정 물고기를 잡은 총 수 구하기",
+   "level": 2,
+   "category": "SELECT"
+  },
+  {
+   "id": 273709,
+   "title": "조건에 맞는 아이템들의 가격의 총합 구하기",
+   "level": 2,
+   "category": "SUM, MAX, MIN"
+  },
+  {
+   "id": 59041,
+   "title": "동명 동물 수 찾기",
+   "level": 2,
+   "category": "GROUP BY"
+  },
+  {
+   "id": 59409,
+   "title": "중성화 여부 파악하기",
+   "level": 2,
+   "category": "String, Date"
+  },
+  {
+   "id": 301647,
+   "title": "부모의 형질을 모두 가지는 대장균 찾기",
+   "level": 2,
+   "category": "SELECT"
+  },
+  {
+   "id": 299310,
+   "title": "연도별 대장균 크기의 편차 구하기",
+   "level": 2,
+   "category": "SUM, MAX, MIN"
+  },
+  {
+   "id": 59412,
+   "title": "입양 시각 구하기(1)",
+   "level": 2,
+   "category": "GROUP BY"
+  },
+  {
+   "id": 131529,
+   "title": "카테고리 별 상품 개수 구하기",
+   "level": 2,
+   "category": "String, Date"
+  },
+  {
+   "id": 131530,
+   "title": "가격대 별 상품 개수 구하기",
+   "level": 2,
+   "category": "GROUP BY"
+  },
+  {
+   "id": 59414,
+   "title": "DATETIME에서 DATE로 형 변환",
+   "level": 2,
+   "category": "String, Date"
+  },
+  {
+   "id": 284527,
+   "title": "조건에 맞는 사원 정보 조회하기",
+   "level": 2,
+   "category": "GROUP BY"
+  },
+  {
+   "id": 284530,
+   "title": "연도 별 평균 미세먼지 농도 조회하기",
+   "level": 2,
+   "category": "String, Date"
+  },
+  {
+   "id": 284531,
+   "title": "노선별 평균 역 사이 거리 조회하기",
+   "level": 2,
+   "category": "GROUP BY"
+  },
+  {
+   "id": 299308,
+   "title": "분기별 분화된 대장균의 개체 수 구하기",
+   "level": 2,
+   "category": "String, Date"
+  },
+  {
+   "id": 293257,
+   "title": "물고기 종류 별 잡은 수 구하기",
+   "level": 2,
+   "category": "GROUP BY"
+  },
+  {
+   "id": 293260,
+   "title": "월별 잡은 물고기 수 구하기",
+   "level": 2,
+   "category": "GROUP BY"
+  },
+  {
+   "id": 299305,
+   "title": "대장균들의 자식의 수 구하기",
+   "level": 3,
+   "category": "SELECT"
+  },
+  {
+   "id": 293261,
+   "title": "물고기 종류 별 대어 찾기",
+   "level": 3,
+   "category": "SUM, MAX, MIN"
+  },
+  {
+   "id": 157340,
+   "title": "자동차 대여 기록에서 대여중 / 대여 가능 여부 구분하기",
+   "level": 3,
+   "category": "GROUP BY"
+  },
+  {
+   "id": 273712,
+   "title": "업그레이드 할 수 없는 아이템 구하기",
+   "level": 3,
+   "category": "IS NULL"
+  },
+  {
+   "id": 59042,
+   "title": "없어진 기록 찾기",
+   "level": 3,
+   "category": "JOIN"
+  },
+  {
+   "id": 157341,
+   "title": "대여 기록이 존재하는 자동차 리스트 구하기",
+   "level": 3,
+   "category": "String, Date"
+  },
+  {
+   "id": 299307,
+   "title": "대장균의 크기에 따라 분류하기 1",
+   "level": 3,
+   "category": "SELECT"
+  },
+  {
+   "id": 131123,
+   "title": "즐겨찾기가 가장 많은 식당 정보 출력하기",
+   "level": 3,
+   "category": "GROUP BY"
+  },
+  {
+   "id": 59043,
+   "title": "있었는데요 없었습니다",
+   "level": 3,
+   "category": "JOIN"
+  },
+  {
+   "id": 164670,
+   "title": "조건에 맞는 사용자 정보 조회하기",
+   "level": 3,
+   "category": "String, Date"
+  },
+  {
+   "id": 301649,
+   "title": "대장균의 크기에 따라 분류하기 2",
+   "level": 3,
+   "category": "SELECT"
+  },
+  {
+   "id": 144855,
+   "title": "카테고리 별 도서 판매량 집계하기",
+   "level": 3,
+   "category": "GROUP BY"
+  },
+  {
+   "id": 59044,
+   "title": "오랜 기간 보호한 동물(1)",
+   "level": 3,
+   "category": "JOIN"
+  },
+  {
+   "id": 131113,
+   "title": "조건별로 분류하여 주문상태 출력하기",
+   "level": 3,
+   "category": "String, Date"
+  },
+  {
+   "id": 151139,
+   "title": "대여 횟수가 많은 자동차들의 월별 대여 횟수 구하기",
+   "level": 3,
+   "category": "GROUP BY"
+  },
+  {
+   "id": 164671,
+   "title": "조회수가 가장 많은 중고거래 게시판의 첨부파일 조회하기",
+   "level": 3,
+   "category": "String, Date"
+  },
+  {
+   "id": 164668,
+   "title": "조건에 맞는 사용자와 총 거래금액 조회하기",
+   "level": 3,
+   "category": "GROUP BY"
+  },
+  {
+   "id": 59411,
+   "title": "오랜 기간 보호한 동물(2)",
+   "level": 3,
+   "category": "String, Date"
+  },
+  {
+   "id": 284529,
+   "title": "부서별 평균 연봉 조회하기",
+   "level": 3,
+   "category": "GROUP BY"
+  },
+  {
+   "id": 298519,
+   "title": "특정 조건을 만족하는 물고기별 수와 최대 길이 구하기",
+   "level": 3,
+   "category": "GROUP BY"
+  },
+  {
+   "id": 131118,
+   "title": "서울에 위치한 식당 목록 출력하기",
+   "level": 4,
+   "category": "SELECT"
+  },
+  {
+   "id": 144856,
+   "title": "저자 별 카테고리 별 매출액 집계하기",
+   "level": 4,
+   "category": "GROUP BY"
+  },
+  {
+   "id": 133027,
+   "title": "주문량이 많은 아이스크림들 조회하기",
+   "level": 4,
+   "category": "JOIN"
+  },
+  {
+   "id": 151141,
+   "title": "자동차 대여 기록 별 대여 금액 구하기",
+   "level": 4,
+   "category": "String, Date"
+  },
+  {
+   "id": 131537,
+   "title": "오프라인/온라인 판매 데이터 통합하기",
+   "level": 4,
+   "category": "SELECT"
+  },
+  {
+   "id": 131116,
+   "title": "식품분류별 가장 비싼 식품의 정보 조회하기",
+   "level": 4,
+   "category": "GROUP BY"
+  },
+  {
+   "id": 157339,
+   "title": "특정 기간동안 대여 가능한 자동차들의 대여비용 구하기",
+   "level": 4,
+   "category": "JOIN"
+  },
+  {
+   "id": 132204,
+   "title": "취소되지 않은 진료 예약 조회하기",
+   "level": 4,
+   "category": "String, Date"
+  },
+  {
+   "id": 301650,
+   "title": "특정 세대의 대장균 찾기",
+   "level": 4,
+   "category": "SELECT"
+  },
+  {
+   "id": 131532,
+   "title": "년, 월, 성별 별 상품 구매 회원 수 구하기",
+   "level": 4,
+   "category": "GROUP BY"
+  },
+  {
+   "id": 131117,
+   "title": "5월 식품들의 총매출 조회하기",
+   "level": 4,
+   "category": "JOIN"
+  },
+  {
+   "id": 59413,
+   "title": "입양 시각 구하기(2)",
+   "level": 4,
+   "category": "GROUP BY"
+  },
+  {
+   "id": 131124,
+   "title": "그룹별 조건에 맞는 식당 목록 출력하기",
+   "level": 4,
+   "category": "JOIN"
+  },
+  {
+   "id": 276036,
+   "title": "언어별 개발자 분류하기",
+   "level": 4,
+   "category": "GROUP BY"
+  },
+  {
+   "id": 59045,
+   "title": "보호소에서 중성화한 동물",
+   "level": 4,
+   "category": "JOIN"
+  },
+  {
+   "id": 284528,
+   "title": "연간 평가점수에 해당하는 평가 등급 및 성과금 조회하기",
+   "level": 4,
+   "category": "GROUP BY"
+  },
+  {
+   "id": 276035,
+   "title": "FrontEnd 개발자 찾기",
+   "level": 4,
+   "category": "JOIN"
+  },
+  {
+   "id": 301651,
+   "title": "멸종위기의 대장균 찾기",
+   "level": 5,
+   "category": "SELECT"
+  },
+  {
+   "id": 131534,
+   "title": "상품을 구매한 회원 비율 구하기",
+   "level": 5,
+   "category": "JOIN"
+  }
+ ]
+}
