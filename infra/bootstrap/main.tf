@@ -38,11 +38,18 @@ variable "github_repo" {
   type        = string
 }
 
+variable "github_oidc_sub_prefix" {
+  description = "저장소의 OIDC sub 접두사. immutable subject를 쓰면 gh api repos/<저장소>/actions/oidc/customization/sub 의 sub_claim_prefix 값을 넣는다. 비우면 repo:<github_repo>"
+  type        = string
+  default     = null
+}
+
 data "aws_caller_identity" "me" {}
 
 locals {
   account_id = data.aws_caller_identity.me.account_id
   functions  = ["${var.project}-discord-handler", "${var.project}-scheduler-jobs"]
+  oidc_sub   = "${coalesce(var.github_oidc_sub_prefix, "repo:${var.github_repo}")}:environment:production"
 }
 
 # ── 1. state 버킷 ──
@@ -113,7 +120,7 @@ data "aws_iam_policy_document" "deploy_trust" {
     condition {
       test     = "StringEquals"
       variable = "token.actions.githubusercontent.com:sub"
-      values   = ["repo:${var.github_repo}:environment:production"]
+      values   = [local.oidc_sub]
     }
   }
 }
