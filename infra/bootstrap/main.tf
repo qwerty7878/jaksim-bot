@@ -109,11 +109,11 @@ data "aws_iam_policy_document" "deploy_trust" {
       variable = "token.actions.githubusercontent.com:aud"
       values   = ["sts.amazonaws.com"]
     }
-    # 이 저장소의 main 브랜치에서 돈 워크플로만 역할을 받을 수 있다 (포크·PR은 불가)
+    # 이 저장소의 production 환경(배포 브랜치는 main만 허용)에서 돈 잡만 역할을 받는다
     condition {
       test     = "StringEquals"
       variable = "token.actions.githubusercontent.com:sub"
-      values   = ["repo:${var.github_repo}:ref:refs/heads/main"]
+      values   = ["repo:${var.github_repo}:environment:production"]
     }
   }
 }
