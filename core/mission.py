@@ -81,8 +81,17 @@ def mission_view(discord_id: str, day: dt.date, items: list[dict], base_level: i
     """채널과 무관한 '미션 카드' 데이터. 디스코드·슬랙·앱이 각자 모양으로 그린다."""
     now = now or dt.datetime.now(KST)
     done = sum(1 for it in items if it.get("status") == "done")
-    rows = []
-    for it in items:
+    rows, answers, seen = [], [], {}
+    for i, it in enumerate(items):
+        if it["type"] == "interview":  # 질문마다 [답변하기] 버튼 (custom_id 에 주인·날짜·위치)
+            from core.interview import TRACKS
+            t = TRACKS.get(it.get("track"), {"emoji": "🎤", "label": "면접"})
+            seen[it.get("track")] = seen.get(it.get("track"), 0) + 1
+            n = seen[it.get("track")]
+            name = ("🔁 " if it.get("retry") else f"{t['emoji']} ") + t["label"] + (f" {n}" if n > 1 else "")
+            answers.append({"custom_id": f"iv:{discord_id}:{day.strftime('%Y%m%d')}:{i}",
+                            "label": ("✅ " if it.get("status") == "done" else "") + name + ("" if it.get("status") == "done" else " 답변하기"),
+                            "done": it.get("status") == "done"})
         if it["type"] == "algorithm":
             rows.append({"text": it["title"], "meta": level_to_korean(it["level"]),
                          "url": boj_url(it["id"]), "done": it.get("status") == "done"})
@@ -92,6 +101,8 @@ def mission_view(discord_id: str, day: dt.date, items: list[dict], base_level: i
             is_done = it.get("status") == "done"  # 'done'(완료 개수)을 덮어쓰지 않게 다른 이름을 쓴다
             meta = f"{t['emoji']} {t['label']}" + (f" · {it['score']}점" if is_done and it.get("score") is not None
                                                   else " · `/면접답변`")
+            if it.get("retry"):
+                meta = "🔁 다시 · " + meta
             rows.append({"text": it["title"], "meta": meta, "url": None, "done": is_done})
         elif it["type"] in ("habit", "scrap"):
             from core.settings import HABITS
@@ -118,10 +129,11 @@ def mission_view(discord_id: str, day: dt.date, items: list[dict], base_level: i
         "total": len(items),
         "time_left": time_left_text(now),
         "rows": rows,
+        "answers": answers,
         "empty": None if items else "오늘은 추천할 문제를 찾지 못했어요. `/등록`으로 백준 아이디와 기준 티어를 확인해 주세요.",
         "streak": streak,
         "notes": list(notes or []),  # 미션은 아니지만 알려 줄 것 (예: 면접 진행 중인 회사)
-        "footer": "풀면 자동 체크 · 면접은 `/면접답변`, 습관·자격증은 `/인증` · 개수 바꾸기는 `/설정`"
+        "footer": "풀면 자동 체크 · 면접은 아래 버튼(또는 `/면접답변`), 습관·자격증은 `/인증` · 개수 바꾸기는 `/설정`"
                   + (f" · 추천 기준 {level_to_korean(base_level)}" if base_level else ""),
     }
 

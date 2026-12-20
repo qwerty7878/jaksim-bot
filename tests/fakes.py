@@ -4,6 +4,18 @@
 class TenancyFake:
     ai_limit_override = None  # 숫자를 넣으면 그만큼만 AI 호출 허용
 
+    def save_weak(self, uid, key, item, due):
+        w = self.__dict__.setdefault("weak", {})
+        prev = w.get((uid, key), {})
+        w[(uid, key)] = {"item": item, "due": due.isoformat(), "tries": prev.get("tries", 0) + 1}
+
+    def due_weak(self, uid, day):
+        w = self.__dict__.get("weak", {})
+        return sorted([v for (u, _), v in w.items() if u == uid and v["due"] <= day.isoformat()], key=lambda v: v["due"])
+
+    def clear_weak(self, uid, key):
+        self.__dict__.get("weak", {}).pop((uid, key), None)
+
     def set_profile_fields(self, uid, **fields):
         if hasattr(self, "users") and uid in self.users:
             self.users[uid].update(fields)

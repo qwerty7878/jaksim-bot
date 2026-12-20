@@ -1,6 +1,7 @@
 """디스코드 전용 출력 (메시지 모양 + 웹훅 전송/수정). core에는 디스코드 코드를 두지 않는다."""
 
 import json
+import os
 import urllib.request
 import uuid
 
@@ -29,10 +30,15 @@ def mission_message(view: dict) -> dict:
         lines.append("")
         lines += view["notes"]
     lines.append(f"-# {view['footer']}")
-    return {
+    msg = {
         "content": "\n".join(lines),
         "allowed_mentions": {"users": [view["mention"]]},  # 등록한 사용자만 멘션
     }
+    buttons = [{"type": 2, "style": 3 if a["done"] else 1, "custom_id": a["custom_id"], "label": a["label"][:80],
+                "disabled": a["done"]} for a in view.get("answers") or []]
+    if buttons:  # 면접 질문마다 [답변하기] (한 줄에 5개까지, 최대 5줄)
+        msg["components"] = [{"type": 1, "components": buttons[i:i + 5]} for i in range(0, min(len(buttons), 25), 5)]
+    return msg
 
 
 def onboarding_message(view: dict) -> dict:
@@ -110,7 +116,9 @@ def grade_message(view: dict) -> str:
     """면접 답변 채점 결과 (본인에게만 보이는 답장)"""
     if view.get("note"):
         return f"⚠️ {view['note']}"
-    mark = "✅ **통과!** 오늘 미션에 체크했어요" if view["passed"] else "🔁 **아쉬워요.** 보완해서 `/면접답변`으로 다시 제출해 주세요"
+    mark = ("✅ **통과!** 오늘 미션에 체크했어요" if view["passed"]
+            else "🔁 **아쉬워요.** 보완해서 미션의 답변 버튼(또는 `/면접답변`)으로 다시 제출해 주세요."
+                 "\n-# 오늘 통과하지 못하면 3일 뒤 미션에 이 질문이 다시 나와요")
     lines = [f"{view['label']} · **{view['question']}**", f"## {view['score']}점", mark, ""]
     if view.get("good"):
         lines.append(f"👍 {view['good']}")
@@ -122,26 +130,32 @@ def grade_message(view: dict) -> str:
     return "\n".join(lines)[:1990]
 
 
-def interview_modal(track: str, label: str, question: str | None) -> dict:
-    """답변 입력 창. 질문을 알면 입력 칸 제목(45자)과 안내(100자)에 보여 준다"""
-    title = f"{label} 답변"[:45]
-    field_label = (question or "오늘의 질문은 미션 메시지에 있어요")
-    if len(field_label) > 45:
-        field_label = field_label[:44] + "…"
-    hint = (question[:97] + "…") if question and len(question) > 100 else (question or "")
-    return {
-        "type": 9,  # MODAL
-        "data": {
-            "custom_id": f"interview:{track}",
-            "title": title,
-            "components": [{"type": 1, "components": [{
-                "type": 4, "custom_id": "answer", "style": 2,  # 여러 줄 입력
-                "label": field_label,
-                "placeholder": hint or "면접에서 말하듯이: 결론 → 이유 → 예시",
-                "min_length": 30, "max_length": 2000, "required": True,
-            }]}],
-        },
-    }
+def interview_modal(track: str, label: str, question: str | None, index: int | None = None) -> dict:
+    """답변 입력 창. 위쪽에 질문 전체를 글로 보여 주고(Text Display), 아래에 답변 칸(Label + 여러 줄 입력).
+    index 가 있으면 미션의 그 질문을 채점한다 (같은 종류가 여러 개일 때)"""
+    comps = []
+    if question:
+        comps.append({"type": 10, "content": f"**{label}**\n{question}"[:3900]})
+    comps.append({"type": 18, "label": "내 답변",
+                  "description": "면접에서 말하듯이: 결론 → 이유 → 예시 (30자 이상)",
+                  "component": {"type": 4, "custom_id": "answer", "style": 2, "min_length": 30, "max_length": 2000,
+                                "required": True,
+                                "placeholder": "결론부터 말하고, 이유와 경험·예시를 붙여 보세요"}})
+    if not question:
+        comps.insert(0, {"type": 10, "content": f"**{label}** · 오늘의 질문은 미션 메시지에서 확인하세요"})
+    return {"type": 9, "data": {"custom_id": f"interview:{track}" + (f":{index}" if index is not None else ""),
+                                "title": f"{label} 답변"[:45], "components": comps}}
+
+
+def modal_values(data: dict) -> dict:
+    """입력 창 제출값. 예전 모양(ActionRow 안의 입력)과 새 모양(Label 안의 입력) 모두 읽는다"""
+    out = {}
+    for c in data.get("components", []):
+        inner = c.get("components") or ([c["component"]] if c.get("component") else [])
+        for x in inner:
+            if x.get("custom_id"):
+                out[x["custom_id"]] = x.get("value", "")
+    return out
 
 
 def alert_message(discord_id: str, text: str) -> dict:
@@ -199,6 +213,16 @@ def _send_with_file(url: str, payload: dict, file: dict) -> dict:
         return json.loads(res.read())
 
 
+def _components_for(webhook_url: str, payload: dict) -> tuple[dict, str]:
+    """버튼은 봇이 만든 웹후크(스터디 채널)에서만 동작하고 with_components=true 가 있어야 한다.
+    사람이 만든 기본 웹후크(DISCORD_WEBHOOK_URL)에는 버튼을 빼고 보낸다 (그땐 /면접답변을 쓴다)"""
+    if "components" not in payload:
+        return payload, ""
+    if webhook_url == os.environ.get("DISCORD_WEBHOOK_URL"):
+        return {k: v for k, v in payload.items() if k != "components"}, ""
+    return payload, "&with_components=true"
+
+
 def _dm_post(target: str, payload: dict, file: dict | None) -> str:
     """'dm:<디스코드 사용자 ID>' 대상: 봇 토큰으로 DM 채널에 보낸다 (혼자 하기)"""
     from channels.discord_bot import BotClient
@@ -220,7 +244,8 @@ def post(webhook_url: str, payload: dict) -> str:
         return _dm_post(webhook_url, payload, file)
     if file:
         return _send_with_file(f"{webhook_url}?wait=true", payload, file)["id"]
-    return _send(f"{webhook_url}?wait=true", "POST", payload)["id"]
+    payload, q = _components_for(webhook_url, payload)
+    return _send(f"{webhook_url}?wait=true{q}", "POST", payload)["id"]
 
 
 def edit(webhook_url: str, message_id: str, payload: dict) -> None:
@@ -229,7 +254,8 @@ def edit(webhook_url: str, message_id: str, payload: dict) -> None:
         bot = BotClient()
         bot.edit_message(bot.dm_channel(webhook_url[3:]), message_id, payload)
         return
-    _send(f"{webhook_url}/messages/{message_id}", "PATCH", payload)
+    payload, q = _components_for(webhook_url, payload)
+    _send(f"{webhook_url}/messages/{message_id}" + (f"?{q[1:]}" if q else ""), "PATCH", payload)
 
 
 def settings_message(view: dict) -> dict:

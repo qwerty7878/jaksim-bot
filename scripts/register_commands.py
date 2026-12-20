@@ -94,6 +94,7 @@ COMMANDS = [
                 {"name": "🙋 인성", "value": "personality"},
                 {"name": "📘 CS 기본", "value": "cs_basic"},
                 {"name": "🚀 CS 심화", "value": "cs_advanced"},
+                {"name": "💼 직무 면접", "value": "job"},
             ],
         }],
     },

@@ -354,6 +354,22 @@ class Repo:
         )
         return uid
 
+    # ── 약점 반복: 통과 못 한 면접 질문 ──
+    def save_weak(self, user_id: str, key: str, item: dict, due: dt.date) -> None:
+        self.table.update_item(Key={"PK": f"USER#{user_id}", "SK": f"WEAK#{key}"},
+                               UpdateExpression="SET #i = :i, due = :d ADD tries :one",
+                               ExpressionAttributeNames={"#i": "item"},
+                               ExpressionAttributeValues={":i": item, ":d": due.isoformat(), ":one": 1})
+
+    def due_weak(self, user_id: str, day: dt.date) -> list[dict]:
+        from boto3.dynamodb.conditions import Key
+        res = self.table.query(KeyConditionExpression=Key("PK").eq(f"USER#{user_id}") & Key("SK").begins_with("WEAK#"))
+        return sorted([w for w in res.get("Items", []) if w.get("due", "9999") <= day.isoformat()],
+                      key=lambda w: w["due"])
+
+    def clear_weak(self, user_id: str, key: str) -> None:
+        self.table.delete_item(Key={"PK": f"USER#{user_id}", "SK": f"WEAK#{key}"})
+
     def set_profile_fields(self, user_id: str, **fields) -> None:
         """프로필의 간단한 값들 (예: notionScrapDbId, applyDateProp)"""
         if not fields:

@@ -198,14 +198,49 @@ def find_item(mission: dict | None, track: str) -> dict | None:
     return next((it for it in items if it.get("status") != "done"), items[-1] if items else None)
 
 
-def submit_answer(discord_id: str, track: str, answer: str, repo, notion, ask, day: dt.date, now_iso: str) -> dict:
+RETRY_AFTER_DAYS = 3  # 통과 못 한 질문은 이만큼 뒤 미션에 다시 (약점 반복)
+RETRY_PER_DAY = 1
+
+
+def weak_key(item: dict) -> str:
+    return f"{item.get('track')}:{item.get('id')}"
+
+
+def retry_items(repo, user_id: str, day: dt.date, items: list[dict], counts: dict) -> list[dict]:
+    """다시 풀 때가 된 약점 질문 (켜 둔 종류만, 오늘 이미 같은 질문이 있으면 빼고)"""
+    if not hasattr(repo, "due_weak"):
+        return []
+    have = {weak_key(it) for it in items if it.get("type") == "interview"}
+    out = []
+    for w in repo.due_weak(user_id, day):
+        it = dict(w["item"])
+        if not counts.get(it.get("track")) or weak_key(it) in have:
+            continue
+        out.append({**it, "status": "todo", "retry": True, "tries": int(w.get("tries") or 1)})
+        if len(out) >= RETRY_PER_DAY:
+            break
+    return out
+
+
+def pick_item(mission: dict | None, track: str, index: int | None) -> dict | None:
+    """버튼으로 왔으면 그 위치의 질문, 아니면 그 종류의 아직 안 끝낸 첫 질문"""
+    items = (mission or {}).get("items", [])
+    if index is not None and 0 <= index < len(items) and items[index].get("type") == "interview":
+        return items[index]
+    return find_item(mission, track)
+
+
+def submit_answer(discord_id: str, track: str, answer: str, repo, notion, ask, day: dt.date, now_iso: str,
+                  index: int | None = None) -> dict:
     """반환: {"view", "updated"(새로 완료됐는지), "mission", "profile"}"""
     answer = (answer or "").strip()
     user_id = repo.find_user_id_by_discord(discord_id)
     if not user_id:
         return {"view": {"note": "먼저 `/등록`을 해 주세요."}, "updated": False}
     mission = repo.get_mission(user_id, day)
-    item = find_item(mission, track)
+    item = pick_item(mission, track, index)
+    if item:
+        track = item.get("track") or track
     label = TRACKS.get(track, {}).get("label", track)
     if not item:
         return {"view": {"note": f"오늘 미션에 {label} 질문이 없어요."}, "updated": False}
@@ -237,5 +272,10 @@ def submit_answer(discord_id: str, track: str, answer: str, repo, notion, ask, d
         item.update(status="done", doneAt=now_iso, score=view["score"])
         repo.update_mission_items(user_id, day, mission["items"])
         updated = True
+        if hasattr(repo, "clear_weak"):
+            repo.clear_weak(user_id, weak_key(item))
+    elif result and view.get("score") is not None and hasattr(repo, "save_weak"):  # 채점은 됐는데 통과 못 함
+        keep = {k: v for k, v in item.items() if k not in ("status", "doneAt", "score", "retry", "tries")}
+        repo.save_weak(user_id, weak_key(item), keep, day + dt.timedelta(days=RETRY_AFTER_DAYS))
     return {"view": view, "updated": updated, "mission": mission,
             "profile": repo.get_profile(user_id) if updated else None}

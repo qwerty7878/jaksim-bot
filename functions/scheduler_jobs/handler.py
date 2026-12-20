@@ -141,6 +141,11 @@ def morning(repo, client, webhook_url: str, force: bool = False, send=discord.po
                                                        by_pack.get(pid) if eff["counts"]["job"] else None,
                                                        eff["counts"])
             items = build_mission(client, profile, day, sql_problems, questions, group["study"])
+            from core.interview import retry_items
+            retry = retry_items(repo, user_id, day, items, eff["counts"])  # 통과 못 했던 질문 다시 (하루 1개)
+            if retry:
+                at = max((i for i, it in enumerate(items) if it["type"] == "interview"), default=len(items) - 1) + 1
+                items[at:at] = retry
             extra_items, notes = apply_extras(notion, profile, day, apply_cache)
             if "apply" in eff["habits"]:  # 1일1지원 습관이 있으면 /지원설정의 하루 목표 항목은 겹치니 뺀다
                 extra_items = [it for it in extra_items if it.get("kind") != "daily"]

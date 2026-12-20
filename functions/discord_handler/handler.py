@@ -88,9 +88,11 @@ def _run_interview_submit(job: dict, notion=None, ask=None, edit=None) -> str:
     if notion is None and os.environ.get("NOTION_TOKEN"):
         from core.notion import NotionClient
         notion = NotionClient()
+    idx = job["options"].get("index")
     out = interview.submit_answer(job["discord_id"], job["options"].get("track", ""),
                                   job["options"].get("answer", ""), _get_deps()["repo"], notion,
-                                  ask or review.ask_ai, today_kst(), dt.datetime.now(KST).isoformat())
+                                  ask or review.ask_ai, today_kst(), dt.datetime.now(KST).isoformat(),
+                                  int(idx) if idx not in (None, "") else None)
     if out["updated"] and out.get("mission", {}).get("messageId"):
         from core.tenancy import webhook_for
         p, m = out["profile"] or {}, out["mission"]
@@ -215,6 +217,27 @@ def _component(interaction: dict, base_url: str, context=None) -> dict:
         return {"type": RESPONSE_UPDATE, "data": _onboarding(discord_id, note)}
     if cid in GUIDES:
         return _ephemeral(GUIDES[cid])
+
+    # ── 미션 메시지의 면접 [답변하기] 버튼: iv:<주인 디스코드 ID>:<YYYYMMDD>:<위치> ──
+    if cid.startswith("iv:"):
+        from channels.discord import interview_modal
+        from core.interview import TRACKS
+        from core.mission import today_kst
+        _, owner, ymd, idx = (cid.split(":") + ["", "", ""])[:4]
+        if owner != discord_id:
+            return _ephemeral("본인 미션의 질문에만 답할 수 있어요. 내 미션은 `/면접답변`으로도 답할 수 있어요.")
+        if ymd != today_kst().strftime("%Y%m%d"):
+            return _ephemeral("지난 미션이에요. 오늘 미션 메시지의 버튼을 눌러 주세요.")
+        uid = repo.find_user_id_by_discord(discord_id)
+        items = ((repo.get_mission(uid, today_kst()) if uid else None) or {}).get("items") or []
+        i = int(idx) if idx.isdigit() else -1
+        if not (0 <= i < len(items)) or items[i].get("type") != "interview":
+            return _ephemeral("질문을 찾지 못했어요. `/면접답변`으로 답해 주세요.")
+        item = items[i]
+        label = TRACKS.get(item.get("track"), {"label": "면접"})["label"]
+        if item.get("status") == "done":
+            return _ephemeral(f"이미 통과한 질문이에요 ({item.get('score', '-')}점).")
+        return interview_modal(item["track"], label, item["title"], i)
 
     # ── /설정 ──
     if cid in ("set:algo", "set:sql") and value.isdigit():
@@ -722,8 +745,8 @@ def handler(event, context):
 
     if interaction.get("type") == MODAL_SUBMIT:
         data = interaction.get("data", {})
-        values = {c["custom_id"]: c.get("value", "") for row in data.get("components", [])
-                  for c in row.get("components", [])}
+        from channels.discord import modal_values
+        values = modal_values(data)
         if data.get("custom_id") == "set:numbers":  # /설정 면접 개수·기상 시각
             from core.proof import minutes
             from core.settings import COUNT_LIMITS
@@ -757,7 +780,9 @@ def handler(event, context):
                 "application_id": interaction["application_id"], "token": interaction["token"],
             }})
             return _response(200, {"type": RESPONSE_DEFERRED_UPDATE})
-        values["track"] = data.get("custom_id", "").split(":", 1)[-1]  # "interview:cs_basic"
+        parts = data.get("custom_id", "").split(":")  # "interview:cs_basic" 또는 버튼에서 온 "interview:cs_basic:3"
+        values["track"] = parts[1] if len(parts) > 1 else ""
+        values["index"] = parts[2] if len(parts) > 2 else None
         _invoke_async(context.function_name, {"deferred": {
             "name": "interview_submit", "discord_id": _user_id(interaction), "options": values,
             "application_id": interaction["application_id"], "token": interaction["token"], "base_url": base_url,

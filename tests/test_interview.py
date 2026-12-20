@@ -138,13 +138,15 @@ def test_fail_short_done_and_error_cases():
     assert not out["updated"] and "응답하지 않아요" in grade_message(out["view"])
 
 
-def test_modal_shows_question_and_limits():
-    m = interview_modal("cs_basic", "CS 기본", "가" * 120)
-    comp = m["data"]["components"][0]["components"][0]
-    assert m["data"]["custom_id"] == "interview:cs_basic"
-    assert len(comp["label"]) <= 45 and len(comp["placeholder"]) <= 100 and len(m["data"]["title"]) <= 45
-    generic = interview_modal("personality", "인성", None)["data"]["components"][0]["components"][0]
-    assert "미션 메시지" in generic["label"]
+def test_modal_shows_full_question_and_limits():
+    m = interview_modal("cs_basic", "CS 기본", "가" * 120, 3)
+    text, field = m["data"]["components"]
+    assert m["data"]["custom_id"] == "interview:cs_basic:3" and len(m["data"]["title"]) <= 45
+    assert text["type"] == 10 and "가" * 120 in text["content"]  # 질문 전체가 잘리지 않는다
+    inp = field["component"]
+    assert field["type"] == 18 and inp["custom_id"] == "answer" and len(inp["placeholder"]) <= 100
+    generic = interview_modal("personality", "인성", None)["data"]
+    assert generic["custom_id"] == "interview:personality" and "미션 메시지" in generic["components"][0]["content"]
 
 
 def test_command_opens_modal_and_submit_is_deferred(monkeypatch):
@@ -153,7 +155,7 @@ def test_command_opens_modal_and_submit_is_deferred(monkeypatch):
                "data": {"name": "면접답변", "options": [{"name": "종류", "value": "personality"}]}}
     res = json.loads(h.handler(_event(payload), None)["body"])
     assert res["type"] == 9 and res["data"]["custom_id"] == "interview:personality"
-    assert res["data"]["components"][0]["components"][0]["label"].startswith("1분 자기소개")
+    assert "1분 자기소개" in res["data"]["components"][0]["content"]
 
     jobs = []
     monkeypatch.setattr(h, "_invoke_async", lambda fn, p: jobs.append(p))
@@ -166,7 +168,12 @@ def test_command_opens_modal_and_submit_is_deferred(monkeypatch):
     res = json.loads(h.handler(_event(submit), Ctx())["body"])
     job = jobs[0]["deferred"]
     assert res["type"] == 5 and job["name"] == "interview_submit"
-    assert job["options"] == {"answer": ANSWER, "track": "personality"}
+    assert job["options"] == {"answer": ANSWER, "track": "personality", "index": None}
+    # 새 입력 창 모양(Label 안의 입력)과 버튼에서 온 위치도 읽는다
+    submit["data"] = {"custom_id": "interview:personality:0", "components": [
+        {"type": 10}, {"type": 18, "component": {"type": 4, "custom_id": "answer", "value": ANSWER}}]}
+    h.handler(_event(submit), Ctx())
+    assert jobs[1]["deferred"]["options"] == {"answer": ANSWER, "track": "personality", "index": "0"}
 
 
 def test_interview_stops_when_ai_quota_is_used_up():
@@ -176,3 +183,69 @@ def test_interview_stops_when_ai_quota_is_used_up():
     out = interview.submit_answer("42", "cs_basic", ANSWER, repo, FakeNotion(), lambda *a, **k: called.append(a),
                                   D, "now")
     assert not called and "횟수" in out["view"]["note"] and not out["updated"]
+
+
+
+def test_answer_buttons_flow_and_weak_repeat(monkeypatch):
+    import datetime as dt
+    from core import interview, mission as mission_mod
+    from core.interview import retry_items
+    from core.mission import mission_view
+    from fakes import HubRepoFake
+    D = dt.date(2026, 12, 21)
+    repo = HubRepoFake()
+    uid = repo.ensure_user("42")
+    qs = [{"type": "interview", "track": "cs_basic", "id": 1, "title": "프로세스와 스레드의 차이는?", "status": "todo"},
+          {"type": "interview", "track": "cs_basic", "id": 2, "title": "TCP와 UDP의 차이는?", "status": "todo"},
+          {"type": "habit", "kind": "wake", "title": "기상", "status": "todo"}]
+    repo.missions[(uid, D)] = {"items": qs}
+    v = mission_view("42", D, qs)
+    msg = mission_message(v)
+    btns = msg["components"][0]["components"]
+    assert [b["label"] for b in btns] == ["📘 CS 기본 답변하기", "📘 CS 기본 2 답변하기"]
+    assert btns[1]["custom_id"] == "iv:42:20261221:1"
+
+    monkeypatch.setattr(h, "_get_deps", lambda: {"repo": repo, "solvedac": None, "notion": None})
+    monkeypatch.setattr(mission_mod, "today_kst", lambda: D)
+
+    def click(cid, who="42"):
+        payload = {"type": 3, "application_id": "a", "token": "t", "member": {"user": {"id": who}},
+                   "data": {"custom_id": cid}}
+        return json.loads(h.handler(_event(payload), None)["body"])
+    res = click("iv:42:20261221:1")
+    assert res["type"] == 9 and res["data"]["custom_id"] == "interview:cs_basic:1"
+    assert "TCP와 UDP" in res["data"]["components"][0]["content"]
+    assert "본인 미션" in click("iv:42:20261221:1", who="7")["data"]["content"]
+    assert "지난 미션" in click("iv:42:20261220:1")["data"]["content"]
+
+    # 버튼으로 온 2번째 질문을 채점, 통과 못 하면 3일 뒤 다시
+    low = lambda prompt, spec: {"score": 40, "good": "", "missing": ["예시 부족"], "model_answer": "", "followup": ""}  # noqa: E731
+    out = interview.submit_answer("42", "cs_basic", ANSWER, repo, None, low, D, "t", index=1)
+    assert out["view"]["question"] == "TCP와 UDP의 차이는?" and not out["updated"]
+    assert repo.due_weak(uid, D) == [] and len(repo.due_weak(uid, D + dt.timedelta(days=3))) == 1
+    later = D + dt.timedelta(days=3)
+    retry = retry_items(repo, uid, later, [], {"cs_basic": 1})
+    assert retry[0]["title"] == "TCP와 UDP의 차이는?" and retry[0]["retry"] is True
+    assert retry_items(repo, uid, later, [], {"cs_basic": 0}) == []  # 꺼 둔 종류는 다시 내지 않는다
+    v = mission_view("42", later, retry)
+    assert v["rows"][0]["meta"].startswith("🔁 다시") and v["answers"][0]["label"] == "🔁 CS 기본 답변하기"
+    repo.missions[(uid, later)] = {"items": retry}
+    high = lambda prompt, spec: {"score": 90, "good": "좋아요", "missing": [], "model_answer": "", "followup": ""}  # noqa: E731
+    assert interview.submit_answer("42", "cs_basic", ANSWER, repo, None, high, later, "t", index=0)["updated"]
+    assert repo.due_weak(uid, later + dt.timedelta(days=30)) == []  # 통과하면 약점 목록에서 빠진다
+    done = mission_message(mission_view("42", later, retry))["components"][0]["components"][0]
+    assert done["disabled"] and done["label"].startswith("✅")
+
+
+def test_buttons_only_on_bot_webhooks(monkeypatch):
+    from channels import discord as d
+    sent = []
+    monkeypatch.setattr(d, "_send", lambda url, method, payload: sent.append((url, payload)) or {"id": "1"})
+    monkeypatch.setenv("DISCORD_WEBHOOK_URL", "https://hook/default")
+    msg = {"content": "x", "components": [{"type": 1, "components": []}]}
+    d.post("https://hook/default", msg)
+    d.post("https://hook/study", msg)
+    d.edit("https://hook/study", "9", msg)
+    assert sent[0] == ("https://hook/default?wait=true", {"content": "x"})
+    assert sent[1][0] == "https://hook/study?wait=true&with_components=true" and "components" in sent[1][1]
+    assert sent[2][0] == "https://hook/study/messages/9?with_components=true"
