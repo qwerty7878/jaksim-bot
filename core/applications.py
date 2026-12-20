@@ -19,7 +19,8 @@ MISSION_DAYS = 1   # 이 안으로 들어오면 미션 (D-1, D-day)
 STAGES = ["서류", "코테", "인적성", "면접", "합격"]  # 앞 단계 -> 뒤 단계
 STAGE_EMOJI = {"서류": "📄", "코테": "💻", "인적성": "🧠", "면접": "🎤", "합격": "🎉"}
 PROPS = {"company": "이름", "stage": "상태", "deadline": "마감일", "submitted": "제출 여부",
-         "role": "직무명", "size": "기업 규모"}
+         "role": "직무명", "size": "기업 규모", "applied": "지원일"}
+# '지원일'은 메일로 기록할 때 봇이 DB에 추가한다. 백필로 2주 전 지원을 오늘 기록해도 오늘 1일1지원으로 세지 않기 위해
 
 
 def _date(value: str | None) -> dt.date | None:
@@ -45,6 +46,7 @@ def parse_page(page: dict) -> dict:
         "role": (prop_value(page, PROPS["role"]) or "").strip(),
         "size": prop_value(page, PROPS["size"]),
         "created": _date(page.get("created_time")),
+        "applied": _date(prop_value(page, PROPS["applied"])),
     }
 
 
@@ -74,8 +76,13 @@ def daily_goal_item(goal: int) -> list[dict]:
              "title": f"오늘 {goal}곳 지원하기", "goal": goal, "verifier": "notion_created", "status": "todo"}]
 
 
+def applied_day(a: dict) -> dt.date | None:
+    """지원한 날: '지원일'이 있으면 그 날, 없으면 페이지를 만든 날"""
+    return a.get("applied") or a.get("created")
+
+
 def submitted_today(apps: list[dict], day: dt.date) -> int:
-    return sum(1 for a in apps if a["submitted"] and a["created"] == day)
+    return sum(1 for a in apps if a["submitted"] and applied_day(a) == day)
 
 
 def item_meta(item: dict, day: dt.date) -> str:
@@ -135,8 +142,10 @@ def sync_today(repo, notion, profile: dict, day: dt.date, now_iso: str) -> dict:
 
 
 def _props(company: str | None = None, role: str | None = None, stage: str | None = None,
-           submitted: bool | None = None) -> dict:
+           submitted: bool | None = None, applied: dt.date | None = None) -> dict:
     p = {}
+    if applied is not None:
+        p[PROPS["applied"]] = {"date": {"start": applied.isoformat()}}
     if company is not None:
         p[PROPS["company"]] = {"title": [{"text": {"content": company[:100]}}]}
     if role:
@@ -148,7 +157,8 @@ def _props(company: str | None = None, role: str | None = None, stage: str | Non
     return p
 
 
-def apply_mail_event(notion, database_id: str, apps: list[dict], event: dict, mail_date: str) -> dict:
+def apply_mail_event(notion, database_id: str, apps: list[dict], event: dict, mail_date: str,
+                     with_applied: bool = False) -> dict:
     """채용 메일 하나를 노션 지원 현황에 반영. 단계는 앞으로만 간다 (늦게 온 메일이 되돌리지 않게).
     반환: {"action": created|advanced|noted|unchanged, "company", "stage"}"""
     from core.mailparse import KINDS, same_company
@@ -158,7 +168,8 @@ def apply_mail_event(notion, database_id: str, apps: list[dict], event: dict, ma
     note = f"📧 {mail_date[:10]} {KINDS[event['kind']]} 메일 (작심삼백일 자동 기록)"
 
     if app is None:
-        props = _props(event["company"], event["role"], stage if stage in STAGES else "서류", True)
+        applied = _date(mail_date) if with_applied and event["kind"] == "applied" else None
+        props = _props(event["company"], event["role"], stage if stage in STAGES else "서류", True, applied)
         page = notion.create_page(database_id, props)
         if stage not in STAGES:  # 불합격처럼 단계가 없는 메일로 처음 알게 된 경우
             notion.append_text(page["id"], note)
@@ -216,7 +227,7 @@ def stats(apps: list[dict], day: dt.date) -> dict:
     submitted = [a for a in apps if a["submitted"]]
     passed = [a for a in submitted if a["stage"] in STAGES[1:]]  # 서류 다음 단계로 간 곳
     return {
-        "week": sum(1 for a in submitted if a["created"] and start <= a["created"] <= end),
+        "week": sum(1 for a in submitted if applied_day(a) and start <= applied_day(a) <= end),
         "total": len(submitted),
         "passed": len(passed),
         "pass_rate": round(len(passed) * 100 / len(submitted)) if submitted else None,

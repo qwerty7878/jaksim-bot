@@ -552,6 +552,14 @@ def run_mail_job(job: dict, repo=None, notion=None, ask=None, rerender=None, sle
         return {"ok": False, "error": "notion_not_connected"}
 
     apps = applications.load_applications(notion, db)
+    with_applied = bool(profile.get("applyDateProp"))
+    if not with_applied:  # 처음 한 번: 지원 현황 DB에 '지원일' 속성을 추가해 둔다
+        try:
+            notion.update_database(db, {applications.PROPS["applied"]: {"date": {}}})
+            repo.set_profile_fields(uid, applyDateProp=True)
+            with_applied = True
+        except NotionError as e:
+            print(json.dumps({"level": "warn", "apply_date_prop": e.code}))
     actions = []
     busy_streak = 0
     for m in job["messages"]:
@@ -571,8 +579,10 @@ def run_mail_job(job: dict, repo=None, notion=None, ask=None, rerender=None, sle
                 event = mailparse.classify(ask, m)
             busy_streak = 0
             if event:
-                action = applications.apply_mail_event(notion, db, apps, event, m.get("date") or day.isoformat())
+                mail_date = m.get("date") or day.isoformat()
+                action = applications.apply_mail_event(notion, db, apps, event, mail_date, with_applied)
                 action["kind"] = event["kind"]
+                action["mailDay"] = applications._date(mail_date)
                 actions.append(action)
         except (review.ReviewError, NotionError) as e:
             repo.release(key)  # 다음 전송 때 다시 시도
@@ -583,7 +593,8 @@ def run_mail_job(job: dict, repo=None, notion=None, ask=None, rerender=None, sle
                 if busy_streak >= 2:  # 계속 막히면 나머지는 다음 전송으로 미룬다 (AI에 요청을 몰지 않게)
                     break
     changed = [a for a in actions if a["action"] != "unchanged"]
-    if any(a.get("kind") == "applied" and a["action"] != "unchanged" for a in actions):
+    # 오늘 받은 지원 완료 메일만 오늘 1일1지원으로 센다 (백필로 들어온 지난 메일은 기록만)
+    if any(a.get("kind") == "applied" and a["action"] != "unchanged" and a.get("mailDay") == day for a in actions):
         _auto_apply_proof(repo, profile, day)
     if changed:
         applications.sync_today(repo, notion, profile, day, dt.datetime.now(KST).isoformat())

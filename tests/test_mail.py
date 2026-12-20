@@ -27,7 +27,12 @@ class WNotion:
     """읽기 + 쓰기 기록"""
     def __init__(self, pages, has_reject_option=False):
         self.pages, self.created, self.updated, self.notes = list(pages), [], [], []
+        self.db_props = []
         self.has_reject = has_reject_option
+
+    def update_database(self, db, props):
+        self.db_props.append(props)
+        return {}
 
     def query_all(self, db):
         return self.pages
@@ -182,3 +187,24 @@ def test_mail_job_retries_once_then_defers_and_refunds_quota():
     out = tg.handler_module.run_mail_job({"user_id": "u1", "messages": msgs[:1]}, repo=Repo(), notion=WNotion(PAGES),
                                          ask=once_busy, rerender=lambda d: None, sleep=lambda s: None)
     assert out["actions"][0]["action"] == "created"
+
+
+def test_backfilled_applied_mail_does_not_tick_todays_apply_habit(monkeypatch):
+    """2주 전 지원 완료 메일은 노션에 기록만 하고 오늘 1일1지원은 체크하지 않는다"""
+    import datetime as dt
+    from core import mission
+    monkeypatch.setattr(mission, "today_kst", lambda: dt.date(2026, 12, 21))
+    proofs = []
+    monkeypatch.setattr(tg.handler_module, "_auto_apply_proof", lambda repo, p, day: proofs.append(day))
+    repo, n = Repo(), WNotion(PAGES)
+
+    def ask(prompt, spec):
+        return {"kind": "applied", "company": "새회사", "role": "", "confidence": 90, "reason": ""}
+    old = {"user_id": "u1", "messages": [{"id": "old1", "subject": "지원 완료", "body": "", "date": "2026-12-08T01:00:00Z"}]}
+    tg.handler_module.run_mail_job(old, repo=repo, notion=n, ask=ask, rerender=lambda d: None)
+    assert proofs == [] and n.created[-1]["지원일"] == {"date": {"start": "2026-12-08"}}
+    assert repo.profile["applyDateProp"] is True and n.db_props == [{"지원일": {"date": {}}}]
+    new = {"user_id": "u1", "messages": [{"id": "new1", "subject": "지원 완료", "body": "", "date": "2026-12-21T01:00:00Z"}]}
+    ask2 = lambda prompt, spec: {"kind": "applied", "company": "다른회사", "role": "", "confidence": 90, "reason": ""}  # noqa: E731
+    tg.handler_module.run_mail_job(new, repo=repo, notion=n, ask=ask2, rerender=lambda d: None)
+    assert proofs == [dt.date(2026, 12, 21)] and len(n.db_props) == 1  # 속성 추가는 처음 한 번만
