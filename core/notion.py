@@ -1,0 +1,85 @@
+"""노션 API 최소 클라이언트 (CS 질문 DB 읽기). 채널과 무관.
+
+준비: notion.so/profile/integrations 에서 내부 통합을 만들고,
+      CS 질문 DB(와 지원 현황 DB) 페이지의 '연결'에 그 통합을 추가해야 읽을 수 있다.
+"""
+
+import json
+import os
+import urllib.error
+import urllib.request
+
+API = "https://api.notion.com/v1"
+VERSION = "2022-06-28"
+
+
+class NotionError(Exception):
+    def __init__(self, code: str, detail: str = ""):
+        super().__init__(f"{code}: {detail}")
+        self.code, self.detail = code, detail
+
+
+class NotionClient:
+    def __init__(self, token: str | None = None, timeout: float = 8.0):
+        self.token = token or os.environ["NOTION_TOKEN"]
+        self.timeout = timeout
+
+    def _req(self, method: str, path: str, body: dict | None = None) -> dict:
+        req = urllib.request.Request(
+            f"{API}{path}", method=method,
+            data=json.dumps(body).encode() if body is not None else None,
+            headers={"Authorization": f"Bearer {self.token}", "Notion-Version": VERSION,
+                     "Content-Type": "application/json"},
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as res:
+                return json.loads(res.read())
+        except urllib.error.HTTPError as e:
+            detail = e.read().decode(errors="replace")[:300]
+            print(json.dumps({"level": "warn", "notion": e.code, "path": path, "body": detail}, ensure_ascii=False))
+            raise NotionError({401: "unauthorized", 404: "not_shared", 429: "rate_limited"}.get(e.code, f"http_{e.code}"),
+                              detail)
+        except (urllib.error.URLError, TimeoutError) as e:
+            raise NotionError("network", repr(e))
+
+    def query_all(self, database_id: str, body: dict | None = None) -> list[dict]:
+        body, out = dict(body or {}), []
+        while True:
+            res = self._req("POST", f"/databases/{database_id}/query", {**body, "page_size": 100})
+            out += res.get("results", [])
+            if not res.get("has_more"):
+                return out
+            body["start_cursor"] = res["next_cursor"]
+
+    def children(self, block_id: str) -> list[dict]:
+        out, cursor = [], None
+        while True:
+            q = f"?page_size=100" + (f"&start_cursor={cursor}" if cursor else "")
+            res = self._req("GET", f"/blocks/{block_id}/children{q}")
+            out += res.get("results", [])
+            if not res.get("has_more"):
+                return out
+            cursor = res["next_cursor"]
+
+
+def plain(rich: list[dict] | None) -> str:
+    return "".join(r.get("plain_text", "") for r in (rich or []))
+
+
+def prop_value(page: dict, name: str):
+    p = (page.get("properties") or {}).get(name) or {}
+    t = p.get("type")
+    if t in ("title", "rich_text"):
+        return plain(p.get(t))
+    if t == "number":
+        return p.get("number")
+    if t == "select":
+        return (p.get("select") or {}).get("name")
+    if t == "checkbox":
+        return p.get("checkbox")
+    return None
+
+
+def block_text(block: dict) -> str:
+    t = block.get("type")
+    return plain((block.get(t) or {}).get("rich_text"))
