@@ -210,10 +210,11 @@ def weekly(repo, today: dt.date | None = None, bot="auto") -> dict:
     today = today or today_kst()
     warned, ended = [], []
     if bot == "auto":
-        from channels.discord_bot import BotClient, DiscordError
+        from channels.discord_bot import BotClient
         try:
             bot = BotClient()
-        except DiscordError:
+        except Exception as e:  # SSM 값 없음·권한 오류 등 AWS 오류여도 경고·종료 판정은 끝낸다
+            print(json.dumps({"job": "weekly", "bot": "unavailable", "error": type(e).__name__}))
             bot = None
     for study in repo.list_studies():
         if study.get("mode") != "hub" or study.get("status") != "active":

@@ -87,3 +87,20 @@ def test_weekly_warns_then_ends_inactive_hub_study():
     repo.update_study(sid2, status="active", channelId="C2")
     repo.missions[(a, D - dt.timedelta(days=2))] = {"items": [{"status": "done"}]}
     assert sched.weekly(repo, D, bot)["warned"] == 0
+
+
+def test_weekly_runs_without_bot_when_bot_client_fails(monkeypatch):
+    spec = importlib.util.spec_from_file_location("sched4", os.path.join(ROOT, "functions", "scheduler_jobs", "handler.py"))
+    sched = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(sched)
+    import channels.discord_bot as discord_bot
+
+    def boom(*a, **k):  # SSM ParameterNotFound·AccessDenied 같은 AWS 오류 흉내
+        raise RuntimeError("ParameterNotFound")
+    monkeypatch.setattr(discord_bot, "BotClient", boom)
+    repo = HubRepoFake()
+    a = repo.ensure_user("d1")
+    sid = repo.create_hub_study("G", a, {"name": "s", "job": "backend", "family": "dev", "kind": "cs"})["studyId"]
+    repo.update_study(sid, status="active", channelId="C1")
+    assert sched.weekly(repo, D)["warned"] == 1 and repo.studies[sid]["warnedAt"]
+    assert sched.weekly(repo, D + dt.timedelta(days=7))["ended"] == 1 and repo.studies[sid]["status"] == "ended"
