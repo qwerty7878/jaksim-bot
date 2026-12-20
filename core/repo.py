@@ -354,6 +354,18 @@ class Repo:
         )
         return uid
 
+    def set_settings(self, user_id: str, settings: dict) -> None:
+        self.table.update_item(Key={"PK": f"USER#{user_id}", "SK": "PROFILE"},
+                               UpdateExpression="SET settings = :s", ExpressionAttributeValues={":s": settings})
+
+    def set_solo(self, user_id: str, solo: bool) -> None:
+        self.table.update_item(Key={"PK": f"USER#{user_id}", "SK": "PROFILE"},
+                               UpdateExpression="SET solo = :s", ExpressionAttributeValues={":s": solo})
+
+    def set_certs(self, user_id: str, certs: list[dict]) -> None:
+        self.table.update_item(Key={"PK": f"USER#{user_id}", "SK": "PROFILE"},
+                               UpdateExpression="SET certs = :c", ExpressionAttributeValues={":c": certs})
+
     def set_job(self, user_id: str, job: str) -> None:
         self.table.update_item(Key={"PK": f"USER#{user_id}", "SK": "PROFILE"},
                                UpdateExpression="SET job = :j", ExpressionAttributeValues={":j": job})

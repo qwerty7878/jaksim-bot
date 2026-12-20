@@ -90,10 +90,10 @@ def load_notion_cs() -> list[dict] | None:
 
 
 def todays_interview_questions(day: dt.date, notion_qs: list[dict] | None = None, cs_exclude=(),
-                               job_question: dict | None = None) -> list[dict]:
-    """오늘의 면접 질문 (인성 · CS 기본 · CS 심화 · 직무). 직무에 맞지 않는 CS 분야는 뺀다"""
+                               job_question: dict | None = None, counts: dict | None = None) -> list[dict]:
+    """오늘의 면접 질문 (인성 · CS 기본 · CS 심화 · 직무). 직무에 맞지 않는 CS 분야는 빼고 개인 개수만큼"""
     from core import interview
-    return interview.todays_questions(day, notion_qs, cs_exclude, job_question)
+    return interview.todays_questions(day, notion_qs, cs_exclude, job_question, counts)
 
 
 def morning(repo, client, webhook_url: str, force: bool = False, send=discord.post, interview_questions="auto",
@@ -114,21 +114,26 @@ def morning(repo, client, webhook_url: str, force: bool = False, send=discord.po
             if not force and repo.get_mission(user_id, day):
                 skipped += 1
                 continue
+            from core import certs
             from core.packs import pack_id, pack_of
+            from core.settings import effective
+            eff = effective(profile, group["study"])
             if fixed_questions is not None:
                 questions = fixed_questions
-            else:  # 직무(팩)마다: 맞지 않는 CS 분야를 빼고, 직무 면접 질문을 붙인다 (하루에 직무당 한 번만)
+            else:  # 직무마다 맞지 않는 CS 분야를 빼고, 개인 개수만큼 뽑는다. 직무 면접 질문은 직무당 하루 한 번만 만든다
                 pid, pack = pack_id(profile), pack_of(profile)
-                if pid not in by_pack:
-                    job_q = None
-                    if pack["job_interview"]:
-                        from core import jobq, review
-                        job_q = jobq.todays_job_question(repo, ask or review.ask_ai, pid, day)
-                    by_pack[pid] = todays_interview_questions(day, notion_qs, pack["cs_exclude"], job_q)
-                questions = by_pack[pid]
-            items = build_mission(client, profile, day, sql_problems, questions)
+                if eff["counts"]["job"] and pid not in by_pack:
+                    from core import jobq, review
+                    by_pack[pid] = jobq.todays_job_question(repo, ask or review.ask_ai, pid, day)
+                questions = todays_interview_questions(day, notion_qs, pack["cs_exclude"],
+                                                       by_pack.get(pid) if eff["counts"]["job"] else None,
+                                                       eff["counts"])
+            items = build_mission(client, profile, day, sql_problems, questions, group["study"])
             extra_items, notes = apply_extras(notion, profile, day, apply_cache)
+            if "apply" in eff["habits"]:  # 1일1지원 습관이 있으면 /지원설정의 하루 목표 항목은 겹치니 뺀다
+                extra_items = [it for it in extra_items if it.get("kind") != "daily"]
             items += extra_items
+            notes = certs.notes(profile.get("certs") or [], day) + notes
             repo.save_mission(user_id, day, items, notes)
             view = mission_view(profile["discordId"], day, items, int(profile.get("baseLevel") or 0) or None,
                                 streak=int(profile.get("streak") or 0), notes=notes)
@@ -213,8 +218,8 @@ def weekly(repo, today: dt.date | None = None, bot="auto") -> dict:
         from channels.discord_bot import BotClient
         try:
             bot = BotClient()
-        except Exception as e:  # SSM 값 없음·권한 오류 등 AWS 오류여도 경고·종료 판정은 끝낸다
-            print(json.dumps({"job": "weekly", "bot": "unavailable", "error": type(e).__name__}))
+        except Exception as e:  # SSM 값이 없거나 권한 문제(AWS 오류)여도 경고·종료 판정은 끝까지 한다
+            print(json.dumps({"level": "warn", "weekly_bot": type(e).__name__}))
             bot = None
     for study in repo.list_studies():
         if study.get("mode") != "hub" or study.get("status") != "active":

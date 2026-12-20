@@ -35,11 +35,13 @@ def build_query(handle: str, low: int, high: int, min_solved: int | None = MIN_S
     return " ".join(parts)
 
 
-def pick_algorithm(client, handle: str, base_level: int) -> list[dict]:
+def pick_algorithm(client, handle: str, base_level: int, count: int = 3) -> list[dict]:
+    """count개: 쉬움 -> 적당 -> 도전 순서를 반복한다 (5개면 쉬움·적당·도전·쉬움·적당)"""
     picked: list[dict] = []
     picked_ids: set[int] = set()
 
-    for label, lo, hi in SLOTS:
+    for i in range(max(0, count)):
+        label, lo, hi = SLOTS[i % len(SLOTS)]
         low, high = clamp(base_level + lo), clamp(base_level + hi)
         choice = None
         for query in (build_query(handle, low, high), build_query(handle, low, high, None)):
@@ -68,6 +70,14 @@ def load_sql_problems(path: str | None = None) -> list[dict]:
 
 
 SQL_START = dt.date(2026, 12, 20)  # 이 날 목록의 첫 문제(Lv1)부터 하루 하나씩
+
+
+def pick_sqls(problems: list[dict], day: dt.date, n: int, start: dt.date = SQL_START) -> list[dict]:
+    """하루 n문제씩 순서대로 (n이 바뀌어도 겹치지 않게 날짜 x n 위치부터)"""
+    if not problems or n <= 0:
+        return []
+    base = (day - start).days * n
+    return [problems[(base + k) % len(problems)] for k in range(min(n, len(problems)))]
 
 
 def pick_sql(problems: list[dict], day: dt.date, start: dt.date = SQL_START) -> dict | None:

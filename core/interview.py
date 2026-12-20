@@ -64,21 +64,31 @@ def notion_reference(client, page_id: str) -> tuple[list[str], list[str]]:
     return summary, followups
 
 
+def pick_n(questions: list[dict], day: dt.date, n: int, start: dt.date = START) -> list[dict]:
+    """하루 n개씩 순서대로 (같은 날 겹치지 않게)"""
+    if not questions or n <= 0:
+        return []
+    base = (day - start).days * n
+    return [questions[(base + k) % len(questions)] for k in range(min(n, len(questions)))]
+
+
 def todays_questions(day: dt.date, notion_questions: list[dict] | None = None,
-                     cs_exclude: list[str] | tuple = (), job_question: dict | None = None) -> list[dict]:
-    """오늘의 3문제 (CS 심화는 노션 목록이 있을 때만). cs_exclude: 목표에 맞지 않는 CS 분야 (예: 프론트엔드는 자바 제외)"""
+                     cs_exclude: list[str] | tuple = (), job_question: dict | None = None,
+                     counts: dict | None = None) -> list[dict]:
+    """오늘의 면접 질문 (CS 심화는 노션 목록이 있을 때만). cs_exclude: 직무에 맞지 않는 CS 분야.
+    counts: 트랙별 개수 (개인 설정). 없으면 트랙마다 1개"""
     keep = lambda q: not any(k in (q.get("category") or "") for k in cs_exclude)  # noqa: E731
+    counts = counts or {}
     out = []
     for track in TRACK_ORDER:
+        n = int(counts.get(track, 1))
         if track == "cs_advanced":
-            q = pick([x for x in (notion_questions or []) if keep(x)], day)
-            if q:
+            for q in pick_n([x for x in (notion_questions or []) if keep(x)], day, n):
                 out.append({"track": track, "id": q["id"], "title": q["title"], "category": q.get("category", ""),
                             "pageId": q["pageId"]})
         else:
             bank = load_bank(track)
-            q = pick([x for x in bank if keep(x)] if track == "cs_basic" else bank, day)
-            if q:
+            for q in pick_n([x for x in bank if keep(x)] if track == "cs_basic" else bank, day, n):
                 out.append({"track": track, "id": q["id"], "title": q["title"], "category": q.get("category", "")})
     if job_question:  # 직무 면접 (AI가 직무별로 만든 오늘의 질문, 채점 기준 key 포함)
         out.append(dict(job_question))
@@ -183,8 +193,9 @@ def grade_view(track: str, question: str, result: dict | None) -> dict:
 
 
 def find_item(mission: dict | None, track: str) -> dict | None:
-    return next((it for it in (mission or {}).get("items", [])
-                 if it.get("type") == "interview" and it.get("track") == track), None)
+    """그 트랙의 아직 안 끝낸 첫 질문 (하루에 여러 개면 차례대로). 다 끝냈으면 마지막 질문"""
+    items = [it for it in (mission or {}).get("items", []) if it.get("type") == "interview" and it.get("track") == track]
+    return next((it for it in items if it.get("status") != "done"), items[-1] if items else None)
 
 
 def submit_answer(discord_id: str, track: str, answer: str, repo, notion, ask, day: dt.date, now_iso: str) -> dict:

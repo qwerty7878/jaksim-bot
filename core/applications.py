@@ -91,7 +91,14 @@ def refresh_items(items: list[dict], apps: list[dict], day: dt.date, now_iso: st
     by_id = {a["pageId"]: a for a in apps}
     newly = 0
     for it in items:
-        if it.get("type") != "apply" or it.get("status") == "done":
+        if it.get("status") == "done":
+            continue
+        if it.get("type") == "habit" and it.get("kind") == "apply":  # 1일1지원 습관: 오늘 제출한 지원이 노션에 있으면
+            if submitted_today(apps, day) >= 1:
+                it.update(status="done", doneAt=now_iso)
+                newly += 1
+            continue
+        if it.get("type") != "apply":
             continue
         if it.get("kind") == "deadline":
             done = bool((by_id.get(it["id"]) or {}).get("submitted"))
@@ -117,7 +124,8 @@ def sync_today(repo, notion, profile: dict, day: dt.date, now_iso: str) -> dict:
     if not mission:
         return {"apps": apps, "mission": None, "newly": 0}
     newly = refresh_items(mission["items"], apps, day, now_iso)
-    notes = briefing(apps, day)
+    # 자격증 디데이 줄(📜)은 노션과 상관없으니 그대로 두고 지원 브리핑만 새로 만든다
+    notes = [n for n in (mission.get("notes") or []) if n.startswith("📜")] + briefing(apps, day)
     if newly or any(it.get("kind") == "daily" for it in mission["items"]):
         repo.update_mission_items(profile["userId"], day, mission["items"])
     if notes != (mission.get("notes") or []):

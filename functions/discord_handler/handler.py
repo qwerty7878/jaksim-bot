@@ -151,11 +151,31 @@ GUIDES = {
                    "-# 곧 버튼 한 번으로 바뀌어요 (GitHub App). 연결하면 AI 코드 리뷰와 SQL 미션이 추가돼요."),
     "onb:notion": ("📒 **노션 지원 현황 연결**\n노션 지원 현황 DB의 링크를 복사해서 `/지원설정 db주소:<링크>`\n"
                    "-# DB 페이지 `···` → `연결`에 봇 통합이 추가돼 있어야 해요. 곧 버튼 한 번으로 바뀌어요."),
-    "hub:verify": ("✅ **오늘 인증**\n`/인증 종류:기상 사진:<시계·잠금화면 사진>`\n"
+    "hub:verify": ("✅ **오늘 인증**\n`/인증 종류:기상 사진:<시계·잠금화면>` · `/인증 종류:운동 사진:<운동 기록>`\n"
                    "`/인증 종류:스크랩 링크:<기사 주소> 내용:<3줄 이상 요약>`\n"
-                   "`/인증 종류:스터디모임 사진:<화상회의 화면>`\n"
+                   "`/인증 종류:1일1지원 사진:<지원 완료 화면>` (지메일 연결 시 자동) · `/인증 종류:자격증 사진:<공부 흔적>`\n"
                    "-# AI가 확인한 인증만 ✅-인증 포럼에 올라가요. 1일1지원은 지메일을 연결하면 지원 완료 메일로 자동 인증돼요."),
 }
+
+
+def _settings_panel(discord_id: str, note: str | None = None) -> dict:
+    from channels.discord import settings_message
+    from core.settings import effective
+    repo = _get_deps()["repo"]
+    uid = repo.ensure_user(discord_id)
+    profile = repo.get_profile(uid) or {}
+    study = repo.get_study(profile["primaryStudyId"]) if profile.get("primaryStudyId") else None
+    msg = settings_message({**effective(profile, study), "solo": bool(profile.get("solo"))})
+    if note:
+        msg["content"] = note + "\n" + msg["content"]
+    return msg
+
+
+def _save_settings(discord_id: str, **changes) -> None:
+    from core.settings import merge
+    repo = _get_deps()["repo"]
+    uid = repo.ensure_user(discord_id)
+    repo.set_settings(uid, merge((repo.get_profile(uid) or {}).get("settings"), **changes))
 
 
 def _ephemeral(content: str) -> dict:
@@ -195,6 +215,30 @@ def _component(interaction: dict, base_url: str, context=None) -> dict:
         return {"type": RESPONSE_UPDATE, "data": _onboarding(discord_id, note)}
     if cid in GUIDES:
         return _ephemeral(GUIDES[cid])
+
+    # ── /설정 ──
+    if cid in ("set:algo", "set:sql") and value.isdigit():
+        _save_settings(discord_id, counts={cid.split(":")[1]: int(value)})
+        return {"type": RESPONSE_UPDATE, "data": _settings_panel(discord_id, "✅ 저장했어요.")}
+    if cid == "set:habits":
+        from core.settings import HABITS
+        _save_settings(discord_id, habits=[v for v in (data.get("values") or []) if v in HABITS])
+        return {"type": RESPONSE_UPDATE, "data": _settings_panel(discord_id, "✅ 저장했어요.")}
+    if cid == "set:more":
+        from channels.discord import settings_modal
+        from core.settings import effective
+        uid = repo.ensure_user(discord_id)
+        return settings_modal(effective(repo.get_profile(uid)))
+    if cid in ("set:solo", "onb:solo"):
+        uid = repo.ensure_user(discord_id)
+        on = not bool((repo.get_profile(uid) or {}).get("solo"))
+        repo.set_solo(uid, on)
+        note = ("📩 혼자 하기를 켰어요. 스터디가 없을 때는 미션이 DM으로 와요 (봇 DM을 막아 두지 마세요)." if on
+                else "혼자 하기를 껐어요.")
+        data_ = _settings_panel(discord_id, note) if cid == "set:solo" else _onboarding(discord_id, note)
+        return {"type": RESPONSE_UPDATE, "data": data_}
+    if cid == "set:refresh":
+        return {"type": RESPONSE_UPDATE, "data": _settings_panel(discord_id)}
     if cid == "onb:mail":
         return _ephemeral(handle_command("메일연결", discord_id, {}, base_url=base_url, **_get_deps()))
 
@@ -268,6 +312,21 @@ def _run_hub(job: dict, bot=None) -> str:
     return "알 수 없는 작업이에요."
 
 
+def mark_proof_done(repo, uid: str, day, kind: str, now_iso: str) -> bool:
+    """인증이 통과하면 오늘 미션의 같은 종류 항목을 완료로 (습관 4개 · 자격증 공부)"""
+    mission = repo.get_mission(uid, day)
+    for it in (mission or {}).get("items", []):
+        if it.get("status") == "done":
+            continue
+        hit = (it.get("type") == "habit" and it.get("kind") == kind) or \
+              (it.get("type") == "scrap" and kind == "scrap") or (it.get("type") == "cert" and kind == "cert")
+        if hit:
+            it.update(status="done", doneAt=now_iso)
+            repo.update_mission_items(uid, day, mission["items"])
+            return True
+    return False
+
+
 def run_proof(job: dict, repo=None, bot=None, vision=None, ask=None, download=None, now=None) -> str:
     """/인증: AI 확인 -> 기록·점수 -> 인증 포럼에 올리기 -> (스크랩) 미션 체크"""
     import datetime as dt
@@ -280,7 +339,7 @@ def run_proof(job: dict, repo=None, bot=None, vision=None, ask=None, download=No
     day = today_kst()
     opts = job.get("options") or {}
     kind = opts.get("종류")
-    if kind not in ("wake", "meetup", "scrap"):
+    if kind not in proof.KINDS:
         return "인증 종류를 골라 주세요."
     uid = repo.ensure_user(job["discord_id"])
     profile = repo.get_profile(uid) or {}
@@ -288,19 +347,21 @@ def run_proof(job: dict, repo=None, bot=None, vision=None, ask=None, download=No
         return "오늘 쓸 수 있는 AI 확인 횟수를 다 썼어요. 내일 다시 인증해 주세요."
 
     file, text = None, ""
+    from core.settings import effective
     try:
-        if kind in ("wake", "meetup"):
+        if kind in proof.PHOTO_KINDS:
             att = job.get("attachment") or {}
             if not att.get("url") or not str(att.get("content_type", "")).startswith("image/"):
                 return "사진을 함께 올려 주세요. (`사진` 칸에 이미지 첨부)"
             from core import vision as vision_mod
             image, mime = (download or vision_mod.download)(att["url"])
-            prompt = proof.wake_prompt() if kind == "wake" else proof.meetup_prompt()
-            result = (vision or vision_mod.ask_vision)(prompt, image, mime, proof.PHOTO_SPEC)
-            ok, reason = proof.judge_wake(result, now, profile.get("wakeTime")) if kind == "wake" \
+            result = (vision or vision_mod.ask_vision)(proof.PROMPTS[kind](), image, mime, proof.PHOTO_SPEC)
+            ok, reason = proof.judge_wake(result, now, effective(profile)["wakeTime"]) if kind == "wake" \
                 else proof.judge_photo(result)
-            file = (f"proof.{(mime.split('/')[-1] or 'jpg')}", image, mime)
-            text = f"⏰ **{reason}** (AI 확인)" if kind == "wake" else f"👥 스터디 모임 인증 · {reason}"
+            k = proof.KINDS[kind]
+            # 지원 인증은 회사 이름이 보일 수 있어 사진을 포럼에 올리지 않는다
+            file = None if kind == "apply" else (f"proof.{(mime.split('/')[-1] or 'jpg')}", image, mime)
+            text = f"⏰ **{reason}** (AI 확인)" if kind == "wake" else f"{k['emoji']} **{k['label']}** 인증 · {reason}"
         else:
             url, summary = (opts.get("링크") or "").strip(), (opts.get("내용") or "").strip()
             if not url.startswith(("http://", "https://")):
@@ -329,13 +390,8 @@ def run_proof(job: dict, repo=None, bot=None, vision=None, ask=None, download=No
             post_id = post_verify(bot or _bot(), cfg, kind, job["discord_id"], text, file)
         except Exception as e:  # 포럼에 못 올려도 인증 기록은 남는다
             print(json.dumps({"level": "warn", "verify_post": repr(e)}))
-    if kind == "scrap":
-        mission = repo.get_mission(uid, day)
-        item = next((it for it in (mission or {}).get("items", []) if it.get("type") == "scrap"), None)
-        if item and item.get("status") != "done":
-            item.update(status="done", doneAt=now.isoformat())
-            repo.update_mission_items(uid, day, mission["items"])
-            _rerender_mission(job["discord_id"])
+    if mark_proof_done(repo, uid, day, kind, now.isoformat()):
+        _rerender_mission(job["discord_id"])
     where = f" → <#{post_id}>" if post_id else ""
     return f"✅ **{proof.KINDS[kind]['label']} 인증 완료**{where}\n-# +{POINTS['verify']}점 · {level_text(points)}"
 
@@ -540,7 +596,10 @@ def run_mail_job(job: dict, repo=None, notion=None, ask=None, rerender=None, sle
 def _auto_apply_proof(repo, profile: dict, day, bot=None) -> None:
     """지원 완료 메일 = 1일1지원 인증 (스크린샷 필요 없음). 하루 한 번, 회사 이름은 올리지 않는다"""
     from core.levels import POINTS
+    import datetime as _dt
     uid = profile["userId"]
+    if mark_proof_done(repo, uid, day, "apply", _dt.datetime.now(_dt.timezone.utc).isoformat()):
+        _rerender_mission(profile.get("discordId"))
     if not repo.record_verify(uid, day, "apply", {"source": "mail"}):
         return
     repo.add_points(uid, POINTS["apply"])
@@ -654,6 +713,25 @@ def handler(event, context):
         data = interaction.get("data", {})
         values = {c["custom_id"]: c.get("value", "") for row in data.get("components", [])
                   for c in row.get("components", [])}
+        if data.get("custom_id") == "set:numbers":  # /설정 면접 개수·기상 시각
+            from core.proof import minutes
+            from core.settings import COUNT_LIMITS
+            counts, bad = {}, []
+            for k in ("personality", "cs_basic", "cs_advanced", "job"):
+                v = (values.get(k) or "").strip()
+                if v.isdigit() and int(v) <= COUNT_LIMITS[k]:
+                    counts[k] = int(v)
+                else:
+                    bad.append(k)
+            wake = (values.get("wake") or "").strip()
+            changes = {"counts": counts}
+            if minutes(wake) is not None:
+                changes["wakeTime"] = f"{minutes(wake) // 60:02d}:{minutes(wake) % 60:02d}"
+            else:
+                bad.append("wake")
+            _save_settings(_user_id(interaction), **changes)
+            note = "✅ 저장했어요." + (" 범위를 벗어난 값은 바꾸지 않았어요." if bad else "")
+            return _response(200, {"type": RESPONSE_UPDATE, "data": _settings_panel(_user_id(interaction), note)})
         if data.get("custom_id", "").startswith("hub:new:"):  # 스터디 개설 입력 창
             _, _, job_id, kind = data["custom_id"].split(":", 3)
             return _response(200, _defer_job(interaction, "hub_create", context, job=job_id, kind=kind,
@@ -690,6 +768,8 @@ def handler(event, context):
             return _response(200, _defer_job(interaction, "proof", context, options=opts,
                                              attachment={"url": att.get("url"), "content_type": att.get("content_type")}
                                              if att else None))
+        if name == "설정":  # 저장소 조회만 해서 바로 답할 수 있다
+            return _response(200, {"type": RESPONSE_MESSAGE, "data": _settings_panel(_user_id(interaction))})
         if name == "시작":  # 저장소 조회만 해서 바로 답할 수 있다
             return _response(200, {"type": RESPONSE_MESSAGE, "data": _onboarding(_user_id(interaction))})
         if name == "면접답변":  # 입력 창은 3초 안에 바로 띄워야 해서 즉시 응답

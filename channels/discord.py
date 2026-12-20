@@ -68,6 +68,11 @@ def onboarding_message(view: dict) -> dict:
                     {"type": 2, "style": 2, "custom_id": "onb:mail", "label": "지메일", "emoji": {"name": "📧"}}]
     buttons.append({"type": 2, "style": 2, "custom_id": "onb:refresh", "label": "새로고침", "emoji": {"name": "🔄"}})
     rows.append({"type": 1, "components": buttons[:5]})
+    if view.get("has_user"):
+        rows.append({"type": 1, "components": [
+            {"type": 2, "style": 3 if view.get("solo") else 2, "custom_id": "onb:solo",
+             "label": "혼자 하기: 켜짐 (DM으로 미션)" if view.get("solo") else "혼자 하기 (스터디 없이 DM으로 미션)",
+             "emoji": {"name": "📩"}}]})
     return {"content": "\n".join(lines), "components": rows, "flags": 64, "allowed_mentions": {"parse": []}}
 
 
@@ -194,14 +199,84 @@ def _send_with_file(url: str, payload: dict, file: dict) -> dict:
         return json.loads(res.read())
 
 
+def _dm_post(target: str, payload: dict, file: dict | None) -> str:
+    """'dm:<디스코드 사용자 ID>' 대상: 봇 토큰으로 DM 채널에 보낸다 (혼자 하기)"""
+    from channels.discord_bot import BotClient
+    bot = BotClient()
+    channel = bot.dm_channel(target[3:])
+    files = None
+    if file:
+        payload = {**payload, "attachments": [{"id": 0, "filename": file["name"]}]}
+        files = [(file["name"], file["content"].encode(), "text/plain")]
+    return bot._req("POST", f"/channels/{channel}/messages", payload, files=files)["id"]
+
+
 def post(webhook_url: str, payload: dict) -> str:
-    """채널에 보내고 메시지 ID를 돌려준다 (나중에 같은 메시지를 고치기 위해)"""
+    """채널에 보내고 메시지 ID를 돌려준다 (나중에 같은 메시지를 고치기 위해).
+    webhook_url 이 'dm:<사용자 ID>' 이면 그 사람에게 DM으로 보낸다"""
     payload = dict(payload)
     file = payload.pop("_file", None)
+    if webhook_url.startswith("dm:"):
+        return _dm_post(webhook_url, payload, file)
     if file:
         return _send_with_file(f"{webhook_url}?wait=true", payload, file)["id"]
     return _send(f"{webhook_url}?wait=true", "POST", payload)["id"]
 
 
 def edit(webhook_url: str, message_id: str, payload: dict) -> None:
+    if webhook_url.startswith("dm:"):
+        from channels.discord_bot import BotClient
+        bot = BotClient()
+        bot.edit_message(bot.dm_channel(webhook_url[3:]), message_id, payload)
+        return
     _send(f"{webhook_url}/messages/{message_id}", "PATCH", payload)
+
+
+def settings_message(view: dict) -> dict:
+    """/설정 패널 (나만 보임). view: core.settings.effective 결과 + solo"""
+    from core.settings import COUNT_LABELS, COUNT_LIMITS, HABITS
+    c, mins = view["counts"], view["minimums"]
+
+    def label(k):
+        return f"{COUNT_LABELS[k]} {c[k]}" + (f" (스터디 최소 {mins[k]})" if k in mins else "")
+    lines = ["## ⚙️ 내 미션 설정",
+             "**공부** · " + " · ".join(label(k) for k in COUNT_LIMITS),
+             "**습관** · " + (" · ".join(f"{HABITS[h]['emoji']} {HABITS[h]['label']}" for h in view["habits"]) or "없음")
+             + f" · 기상 {view['wakeTime']}",
+             "**받는 곳** · " + ("📩 DM (혼자 하기)" if view.get("solo") else "스터디 채널"),
+             "-# 바꾼 설정은 다음 날 아침 미션부터 적용돼요. 켜 둔 항목은 모두 자정 판정에 들어가요."]
+    rows = [
+        {"type": 1, "components": [{"type": 3, "custom_id": "set:algo", "placeholder": "알고리즘 문제 수",
+                                    "options": [{"label": f"알고리즘 {n}문제", "value": str(n), "default": c["algo"] == n}
+                                                for n in range(0, COUNT_LIMITS["algo"] + 1)]}]},
+        {"type": 1, "components": [{"type": 3, "custom_id": "set:sql", "placeholder": "SQL 문제 수 (깃허브 연결 시)",
+                                    "options": [{"label": f"SQL {n}문제", "value": str(n), "default": c["sql"] == n}
+                                                for n in range(0, COUNT_LIMITS["sql"] + 1)]}]},
+        {"type": 1, "components": [{"type": 3, "custom_id": "set:habits", "placeholder": "기본 습관 (모두 끄기 가능)",
+                                    "min_values": 0, "max_values": len(HABITS),
+                                    "options": [{"label": v["label"], "value": k, "emoji": {"name": v["emoji"]},
+                                                 "default": k in view["habits"]} for k, v in HABITS.items()]}]},
+        {"type": 1, "components": [
+            {"type": 2, "style": 1, "custom_id": "set:more", "label": "면접 개수 · 기상 시각", "emoji": {"name": "🎤"}},
+            {"type": 2, "style": 3 if view.get("solo") else 2, "custom_id": "set:solo",
+             "label": "혼자 하기: 켜짐" if view.get("solo") else "혼자 하기: 꺼짐", "emoji": {"name": "📩"}},
+            {"type": 2, "style": 2, "custom_id": "set:refresh", "label": "새로고침", "emoji": {"name": "🔄"}},
+        ]},
+    ]
+    return {"content": "\n".join(lines), "components": rows, "flags": 64, "allowed_mentions": {"parse": []}}
+
+
+def settings_modal(view: dict) -> dict:
+    from core.settings import COUNT_LIMITS
+    c = view["counts"]
+
+    def field(cid, label, value, max_length=2):
+        return {"type": 1, "components": [{"type": 4, "custom_id": cid, "label": label, "style": 1, "required": True,
+                                           "max_length": max_length, "value": str(value)}]}
+    return {"type": 9, "data": {"custom_id": "set:numbers", "title": "면접 개수 · 기상 시각", "components": [
+        field("personality", f"인성 면접 (0~{COUNT_LIMITS['personality']})", c["personality"]),
+        field("cs_basic", f"CS 기본 (0~{COUNT_LIMITS['cs_basic']})", c["cs_basic"]),
+        field("cs_advanced", f"CS 심화 (0~{COUNT_LIMITS['cs_advanced']})", c["cs_advanced"]),
+        field("job", f"직무 면접 (0~{COUNT_LIMITS['job']})", c["job"]),
+        field("wake", "기상 목표 시각 (HH:MM)", view["wakeTime"], max_length=5),
+    ]}}

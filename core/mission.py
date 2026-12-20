@@ -22,54 +22,41 @@ def programmers_url(problem_id: int) -> str:
 
 
 def build_mission(client, profile: dict, day: dt.date, sql_problems: list[dict] | None = None,
-                  interview_questions: list[dict] | None = None) -> list[dict]:
-    from core.packs import pack_of
-    pack = pack_of(profile)
+                  interview_questions: list[dict] | None = None, study: dict | None = None) -> list[dict]:
+    """오늘 미션. 개수·습관은 개인 설정(core/settings.py)과 스터디 종류의 최소 기준을 따른다.
+    interview_questions 는 이미 개인 개수에 맞춰 뽑은 목록이어야 한다 (트랙별 개수가 0이면 빠진다)."""
+    from core import certs
+    from core.recommend import pick_sqls
+    from core.settings import HABITS, effective
+    eff = effective(profile, study)
+    counts = eff["counts"]
     base_level = int(profile.get("baseLevel") or DEFAULT_LEVEL)
     # 깃허브(백준허브)를 연결했으면 커밋으로, 아니면 solved.ac '맞은 문제'로 확인한다
     algo_verifier = "github_commit" if profile.get("githubRepo") else "solvedac"
-    items = [
-        {
-            "type": "algorithm",
-            "source": "boj",
-            "id": p["id"],
-            "title": p["title"],
-            "level": p["level"],
-            "label": p["label"],
-            "verifier": algo_verifier,
-            "status": "todo",
-        }
-        for p in (pick_algorithm(client, profile.get("solvedHandle") or profile["bojHandle"], base_level)
-                  if pack["algorithm"] and profile.get("bojHandle") else [])
-    ]
+    picked = pick_algorithm(client, profile.get("solvedHandle") or profile["bojHandle"], base_level, counts["algo"]) \
+        if counts["algo"] and profile.get("bojHandle") else []
+    items = [{"type": "algorithm", "source": "boj", "id": p["id"], "title": p["title"], "level": p["level"],
+              "label": p["label"], "verifier": algo_verifier, "status": "todo"} for p in picked]
 
     # SQL(프로그래머스)은 공개 API가 없어 깃허브 커밋으로만 확인할 수 있다 -> 깃허브 연결한 사람만
-    sql = pick_sql(sql_problems if sql_problems is not None else load_sql_problems(), day) \
-        if pack["sql"] and profile.get("githubRepo") else None
-    if sql:
-        items.append({
-            "type": "sql",
-            "source": "programmers",
-            "id": sql["id"],
-            "title": sql["title"],
-            "level": sql.get("level"),
-            "label": "SQL",
-            "verifier": "github_commit",
-            "status": "todo",
-        })
+    if counts["sql"] and profile.get("githubRepo"):
+        for sql in pick_sqls(sql_problems if sql_problems is not None else load_sql_problems(), day, counts["sql"]):
+            items.append({"type": "sql", "source": "programmers", "id": sql["id"], "title": sql["title"],
+                          "level": sql.get("level"), "label": "SQL", "verifier": "github_commit", "status": "todo"})
 
-    track_on = {"personality": pack["personality"], "cs_basic": pack["cs_basic"],
-                "cs_advanced": pack["cs_advanced"], "job": pack["job_interview"]}
-    for q in interview_questions or []:  # 인성 · CS 기본 · CS 심화 · 직무 면접 (직무 팩에 켜진 것만)
-        if not track_on.get(q["track"], False):
+    for q in interview_questions or []:  # 인성 · CS 기본 · CS 심화 · 직무 면접
+        if not counts.get(q["track"], 0):
             continue
         source = {"cs_advanced": "notion", "job": "ai"}.get(q["track"], "bank")
         items.append({"type": "interview", "source": source, **q, "label": q["track"], "verifier": "ai_grade",
                       "status": "todo"})
 
-    if pack["scrap"]:  # 경제신문·기술 블로그 스크랩: /인증 종류:스크랩 (AI가 요약 확인)
-        items.append({"type": "scrap", "id": f"scrap-{day.isoformat()}", "title": "신문·블로그 스크랩 1건",
-                      "verifier": "scrap_ai", "status": "todo"})
+    items += certs.mission_items(profile.get("certs") or [], day)  # 시험 14일 전부터 자격증 공부
+
+    for h in eff["habits"]:  # 기본 습관 (자정 판정에 포함)
+        title = f"{HABITS[h]['label']}" + (f" ({eff['wakeTime']}까지)" if h == "wake" else "")
+        items.append({"type": "habit", "kind": h, "id": f"habit-{h}", "title": title,
+                      "verifier": "mail_or_proof" if h == "apply" else "proof_ai", "status": "todo"})
     return items
 
 
@@ -104,8 +91,14 @@ def mission_view(discord_id: str, day: dt.date, items: list[dict], base_level: i
             meta = f"{t['emoji']} {t['label']}" + (f" · {it['score']}점" if is_done and it.get("score") is not None
                                                   else " · `/면접답변`")
             rows.append({"text": it["title"], "meta": meta, "url": None, "done": is_done})
-        elif it["type"] == "scrap":
-            rows.append({"text": it["title"], "meta": "📰 스크랩 · `/인증`", "url": None,
+        elif it["type"] in ("habit", "scrap"):
+            from core.settings import HABITS
+            h = HABITS.get(it.get("kind") or "scrap")
+            how = "메일 자동 · `/인증`" if it.get("kind") == "apply" else "`/인증`"
+            rows.append({"text": it["title"], "meta": f"{h['emoji']} 습관 · {how}", "url": None,
+                         "done": it.get("status") == "done"})
+        elif it["type"] == "cert":
+            rows.append({"text": it["title"], "meta": f"📜 D-{it.get('dday', '?')} · `/인증`", "url": None,
                          "done": it.get("status") == "done"})
         elif it["type"] == "apply":
             from core.applications import item_meta
@@ -125,7 +118,7 @@ def mission_view(discord_id: str, day: dt.date, items: list[dict], base_level: i
         "empty": None if items else "오늘은 추천할 문제를 찾지 못했어요. `/등록`으로 백준 아이디와 기준 티어를 확인해 주세요.",
         "streak": streak,
         "notes": list(notes or []),  # 미션은 아니지만 알려 줄 것 (예: 면접 진행 중인 회사)
-        "footer": "풀면 자동 체크 · 면접은 `/면접답변`, 스크랩·기상은 `/인증` · 바로 확인은 `/확인`"
+        "footer": "풀면 자동 체크 · 면접은 `/면접답변`, 습관·자격증은 `/인증` · 개수 바꾸기는 `/설정`"
                   + (f" · 추천 기준 {level_to_korean(base_level)}" if base_level else ""),
     }
 
