@@ -50,6 +50,8 @@ jobs:
       PROJECT: daily-study-bot
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
@@ -70,3 +72,16 @@ jobs:
             aws lambda wait function-updated-v2 --function-name "$name"
             echo "배포 완료: $name"
           done
+      - name: 슬래시 명령 등록 (명령 목록이 바뀐 경우만)
+        env:
+          DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
+          DISCORD_APP_ID: ${{ vars.DISCORD_APP_ID }}
+          DISCORD_GUILD_ID: ${{ vars.DISCORD_GUILD_ID }}
+        run: |
+          BEFORE="${{ github.event.before }}"
+          if ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null \
+             || git diff --name-only "$BEFORE" HEAD | grep -qx 'scripts/register_commands.py'; then
+            python scripts/register_commands.py
+          else
+            echo "명령 목록 변경 없음"
+          fi
