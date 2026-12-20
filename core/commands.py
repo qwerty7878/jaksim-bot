@@ -41,6 +41,9 @@ def handle_command(name: str, discord_id: str, options: dict | None = None, repo
     if name == "메일연결":
         return _mail_connect(discord_id, repo, base_url)
 
+    if name == "확인":
+        return _check_now(discord_id, repo, solvedac, notion)
+
     return f"아직 지원하지 않는 명령이에요: /{name}"
 
 
@@ -156,6 +159,33 @@ def _apply_status(discord_id: str, repo, notion) -> str:
         return f"노션을 읽지 못했어요 ({e.code}). 잠시 후 다시 시도해 주세요."
     extra = f"\n✅ 오늘 미션 {out['newly']}개를 완료로 바꿨어요." if out["newly"] else ""
     return status_text(out["apps"], today_kst()) + extra
+
+
+def _check_now(discord_id: str, repo, solvedac, notion) -> str:
+    """지금 바로 solved.ac·노션을 다시 확인 (깃허브 커밋은 원래 바로 반영된다)"""
+    import datetime as dt
+    from core.mission import KST, today_kst
+    from core.verify import sync_solved
+    user_id = repo.find_user_id_by_discord(discord_id)
+    profile = repo.get_profile(user_id) if user_id else None
+    if not profile:
+        return "먼저 `/시작`으로 등록해 주세요."
+    day, now = today_kst(), dt.datetime.now(KST).isoformat()
+    mission = repo.get_mission(user_id, day)
+    if not mission:
+        return "오늘 미션이 아직 없어요. 아침 8시에 만들어져요."
+    newly = sync_solved(repo, solvedac, profile, day, now)
+    if profile.get("notionApplyDbId") and notion is not None:
+        from core.applications import sync_today
+        from core.notion import NotionError
+        try:
+            newly += sync_today(repo, notion, profile, day, now)["newly"]
+        except NotionError:
+            pass
+    mission = repo.get_mission(user_id, day)
+    done = sum(1 for it in mission["items"] if it.get("status") == "done")
+    head = f"✅ 새로 {newly}개를 완료로 바꿨어요." if newly else "새로 완료된 항목은 없어요."
+    return f"{head} 오늘 미션 **{done}/{len(mission['items'])}**\n-# solved.ac는 채점 후 반영까지 몇 분 걸릴 수 있어요."
 
 
 def _mail_connect(discord_id: str, repo, base_url: str | None) -> str:

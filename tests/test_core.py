@@ -124,10 +124,11 @@ def test_pick_sql_rotates_by_date():
 # ── 미션 ──
 def test_build_and_format_mission_uses_solved_handle():
     client = FakeSolvedAc()
-    profile = {"bojHandle": "hj", "solvedHandle": "hj_solved", "baseLevel": 8, "discordId": "42"}
+    profile = {"bojHandle": "hj", "solvedHandle": "hj_solved", "baseLevel": 8, "discordId": "42", "githubRepo": "hj/algo"}
     sql = [{"id": 59034, "title": "모든 레코드 조회하기"}]
     day = dt.date(2026, 12, 19)
     items = build_mission(client, profile, day, sql)
+    assert items[0]["verifier"] == "github_commit"
     assert "-@hj_solved" in client.queries[0]
     assert len(items) == 4 and items[-1]["type"] == "sql"
     text = format_mission("42", day, items)
@@ -178,3 +179,10 @@ def test_register_reports_error_code():
 def test_register_bad_manual_tier():
     msg = handle_command("등록", "42", {"백준아이디": "hj", "기준티어": "zz"}, repo=FakeRepo(), solvedac=FakeSolvedAc())
     assert "티어 형식" in msg
+
+
+
+def test_mission_without_github_uses_solvedac_and_skips_sql():
+    profile = {"bojHandle": "hj", "baseLevel": 8, "discordId": "42"}
+    items = build_mission(FakeSolvedAc(), profile, dt.date(2026, 12, 19), [{"id": 1, "title": "s"}])
+    assert all(i["verifier"] == "solvedac" for i in items) and not any(i["type"] == "sql" for i in items)

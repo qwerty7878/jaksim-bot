@@ -18,6 +18,7 @@ import urllib.request
 STRING = 3  # 디스코드 옵션 타입: 문자열
 
 COMMANDS = [
+    {"name": "확인", "description": "지금 바로 solved.ac·노션을 다시 확인해서 오늘 미션을 체크해요", "type": 1},
     {"name": "ping", "description": "봇 연결 상태를 확인해요", "type": 1},
     {
         "name": "등록",

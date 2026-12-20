@@ -59,6 +59,22 @@ def sync_applies(repo, notion, profile: dict, day: dt.date) -> None:
         print(json.dumps({"level": "error", "user": profile["userId"], "notion_sync": e.code}))
 
 
+def sync_solved_for(repo, client, profile: dict, day: dt.date) -> None:
+    """깃허브 없이 solved.ac로 확인하는 사람: 리마인드·판정 전에 다시 확인"""
+    if profile.get("githubRepo") or client is None:
+        return
+    from core.verify import sync_solved
+    sync_solved(repo, client, profile, day, dt.datetime.now(KST).isoformat())
+
+
+def get_solvedac():
+    from core.solvedac import SolvedAcClient
+    try:
+        return SolvedAcClient()
+    except KeyError:  # 키 설정이 없으면 확인을 건너뛴다
+        return None
+
+
 def todays_interview_questions(day: dt.date) -> list[dict]:
     """오늘의 면접 질문 (인성 · CS 기본 · CS 심화). CS 심화는 노션 설정이 있을 때만"""
     from core import interview
@@ -109,15 +125,18 @@ def morning(repo, client, webhook_url: str, force: bool = False, send=discord.po
     return result
 
 
-def evening(repo, webhook_url: str, now: dt.datetime | None = None, send=discord.post, notion="auto") -> dict:
+def evening(repo, webhook_url: str, now: dt.datetime | None = None, send=discord.post, notion="auto",
+            solved="auto") -> dict:
     now = (now or dt.datetime.now(KST)).astimezone(KST)
     notion = get_notion() if notion == "auto" else notion
+    solved = get_solvedac() if solved == "auto" else solved
     day = now.date()
     hours_left = max(1, 24 - now.hour)
     sent = 0
     for group in study_groups(repo, webhook_url):
         for profile in group["profiles"]:
             sync_applies(repo, notion, profile, day)
+            sync_solved_for(repo, solved, profile, day)
             mission = repo.get_mission(profile["userId"], day)
             view = remind_view(profile["discordId"], (mission or {}).get("items") or [], hours_left)
             if view:
@@ -128,14 +147,17 @@ def evening(repo, webhook_url: str, now: dt.datetime | None = None, send=discord
     return result
 
 
-def judge(repo, webhook_url: str, day: dt.date | None = None, send=discord.post, notion="auto") -> dict:
+def judge(repo, webhook_url: str, day: dt.date | None = None, send=discord.post, notion="auto",
+          solved="auto") -> dict:
     day = day or (today_kst() - dt.timedelta(days=1))  # 00:05에 돌면 '어제'를 판정
     notion = get_notion() if notion == "auto" else notion
+    solved = get_solvedac() if solved == "auto" else solved
     judged, success = 0, 0
     for group in study_groups(repo, webhook_url):  # 결과 요약은 스터디마다 따로 (다른 스터디 결과는 안 보이게)
         rows = []
         for profile in group["profiles"]:
             sync_applies(repo, notion, profile, day)  # 밤 11시에 제출한 것도 반영
+            sync_solved_for(repo, solved, profile, day)
             mission = repo.get_mission(profile["userId"], day)
             if not mission:
                 continue

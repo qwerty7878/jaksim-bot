@@ -24,6 +24,8 @@ def programmers_url(problem_id: int) -> str:
 def build_mission(client, profile: dict, day: dt.date, sql_problems: list[dict] | None = None,
                   interview_questions: list[dict] | None = None) -> list[dict]:
     base_level = int(profile.get("baseLevel") or DEFAULT_LEVEL)
+    # 깃허브(백준허브)를 연결했으면 커밋으로, 아니면 solved.ac '맞은 문제'로 확인한다
+    algo_verifier = "github_commit" if profile.get("githubRepo") else "solvedac"
     items = [
         {
             "type": "algorithm",
@@ -32,13 +34,15 @@ def build_mission(client, profile: dict, day: dt.date, sql_problems: list[dict] 
             "title": p["title"],
             "level": p["level"],
             "label": p["label"],
-            "verifier": "github_commit",
+            "verifier": algo_verifier,
             "status": "todo",
         }
         for p in pick_algorithm(client, profile.get("solvedHandle") or profile["bojHandle"], base_level)
     ]
 
-    sql = pick_sql(sql_problems if sql_problems is not None else load_sql_problems(), day)
+    # SQL(프로그래머스)은 공개 API가 없어 깃허브 커밋으로만 확인할 수 있다 -> 깃허브 연결한 사람만
+    sql = pick_sql(sql_problems if sql_problems is not None else load_sql_problems(), day) \
+        if profile.get("githubRepo") else None
     if sql:
         items.append({
             "type": "sql",

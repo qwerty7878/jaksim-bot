@@ -99,6 +99,11 @@ class SolvedAcClient:
                 return None
             raise
 
+    def has_solved(self, handle: str, problem_id: int) -> bool:
+        """solved.ac 기준으로 그 사람이 이 문제를 맞혔는지 (깃허브 없이 자동 확인용)"""
+        data = self._get("/search/problem", {"q": f"@{handle} id:{int(problem_id)}"})
+        return int(data.get("count") or 0) > 0
+
     def analyze(self, query: str) -> list[dict]:
         """검색어 문법 진단 (검색은 하지 않음)"""
         return self._get("/search/analyze", {"q": query}).get("diagnostics", [])

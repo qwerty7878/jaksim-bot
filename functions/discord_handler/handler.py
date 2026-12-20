@@ -145,7 +145,7 @@ def _run_deferred(job: dict) -> dict:
     try:
         content = handle_command(job["name"], job["discord_id"], job["options"],
                                  base_url=job.get("base_url"), guild_id=job.get("guild_id"), **_get_deps())
-        if job["name"] == "지원":  # 노션을 다시 읽었으니 아침 미션 메시지도 맞춘다
+        if job["name"] in ("지원", "확인"):  # 다시 확인했으니 아침 미션 메시지도 맞춘다
             _rerender_mission(job["discord_id"])
     except Exception as e:  # 어떤 오류든 사용자는 결과 메시지를 받아야 한다
         print(json.dumps({"level": "error", "command": job.get("name"), "error": repr(e)}))
