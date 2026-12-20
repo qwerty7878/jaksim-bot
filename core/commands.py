@@ -44,6 +44,9 @@ def handle_command(name: str, discord_id: str, options: dict | None = None, repo
     if name == "확인":
         return _check_now(discord_id, repo, solvedac, notion)
 
+    if name == "자격증":
+        return _certs(discord_id, options, repo)
+
     return f"아직 지원하지 않는 명령이에요: /{name}"
 
 
@@ -159,6 +162,30 @@ def _apply_status(discord_id: str, repo, notion) -> str:
         return f"노션을 읽지 못했어요 ({e.code}). 잠시 후 다시 시도해 주세요."
     extra = f"\n✅ 오늘 미션 {out['newly']}개를 완료로 바꿨어요." if out["newly"] else ""
     return status_text(out["apps"], today_kst()) + extra
+
+
+def _certs(discord_id: str, options: dict, repo) -> str:
+    from core import certs
+    from core.mission import today_kst
+    uid = repo.ensure_user(discord_id)
+    profile = repo.get_profile(uid) or {}
+    current = list(profile.get("certs") or [])
+    name = str(options.get("이름") or "").strip()
+    if not name:
+        return certs.list_text(current, today_kst())
+    if options.get("삭제"):
+        left = [c for c in current if c["name"] != name]
+        repo.set_certs(uid, left)
+        return f"🗑️ {name}을(를) 지웠어요." if len(left) < len(current) else f"{name}은(는) 등록돼 있지 않아요."
+    exam = certs.parse_date(str(options.get("시험일") or ""))
+    if not exam:
+        return "시험일을 `2027-03-14` 형식으로 넣어 주세요."
+    if exam < today_kst():
+        return "이미 지난 날짜예요. 다음 시험일을 넣어 주세요."
+    reg = certs.parse_date(str(options.get("접수시작") or "")) if options.get("접수시작") else None
+    updated = certs.upsert(current, name, exam, reg)
+    repo.set_certs(uid, updated)
+    return "✅ 저장했어요.\n" + certs.list_text(updated, today_kst())
 
 
 def _check_now(discord_id: str, repo, solvedac, notion) -> str:
