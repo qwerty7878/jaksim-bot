@@ -20,6 +20,25 @@ STRING = 3  # 디스코드 옵션 타입: 문자열
 COMMANDS = [
     {"name": "시작", "description": "작심삼백일 시작하기: 백준 아이디·목표·연동을 버튼으로 설정해요", "type": 1},
     {"name": "확인", "description": "지금 바로 solved.ac·노션을 다시 확인해서 오늘 미션을 체크해요", "type": 1},
+    {
+        "name": "인증",
+        "description": "기상·스크랩·스터디모임 인증 (AI가 확인한 뒤 인증 포럼에 올라가요)",
+        "type": 1,
+        "options": [
+            {"name": "종류", "description": "무엇을 인증할까요?", "type": STRING, "required": True,
+             "choices": [{"name": "⏰ 기상", "value": "wake"}, {"name": "📰 스크랩", "value": "scrap"},
+                         {"name": "👥 스터디모임", "value": "meetup"}]},
+            {"name": "사진", "description": "기상·스터디모임: 시계·잠금화면·화상회의 사진", "type": 11, "required": False},
+            {"name": "링크", "description": "스크랩: 기사·블로그 주소", "type": STRING, "required": False},
+            {"name": "내용", "description": "스크랩: 3줄 이상 요약", "type": STRING, "required": False, "max_length": 1500},
+        ],
+    },
+    {
+        "name": "허브설정",
+        "description": "(관리자) 이 서버에 시작 채널·스터디 모집·인증 포럼을 자동으로 만들어요",
+        "type": 1,
+        "default_member_permissions": "32",
+    },
     {"name": "ping", "description": "봇 연결 상태를 확인해요", "type": 1},
     {
         "name": "등록",

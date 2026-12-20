@@ -151,6 +151,10 @@ GUIDES = {
                    "-# 곧 버튼 한 번으로 바뀌어요 (GitHub App). 연결하면 AI 코드 리뷰와 SQL 미션이 추가돼요."),
     "onb:notion": ("📒 **노션 지원 현황 연결**\n노션 지원 현황 DB의 링크를 복사해서 `/지원설정 db주소:<링크>`\n"
                    "-# DB 페이지 `···` → `연결`에 봇 통합이 추가돼 있어야 해요. 곧 버튼 한 번으로 바뀌어요."),
+    "hub:verify": ("✅ **오늘 인증**\n`/인증 종류:기상 사진:<시계·잠금화면 사진>`\n"
+                   "`/인증 종류:스크랩 링크:<기사 주소> 내용:<3줄 이상 요약>`\n"
+                   "`/인증 종류:스터디모임 사진:<화상회의 화면>`\n"
+                   "-# AI가 확인한 인증만 ✅-인증 포럼에 올라가요. 1일1지원은 지메일을 연결하면 지원 완료 메일로 자동 인증돼요."),
 }
 
 
@@ -158,9 +162,17 @@ def _ephemeral(content: str) -> dict:
     return {"type": RESPONSE_MESSAGE, "data": {"content": content, "flags": FLAG_EPHEMERAL}}
 
 
-def _component(interaction: dict, base_url: str) -> dict:
-    """/시작 메시지의 버튼·메뉴"""
-    from core.jobs import FAMILIES, JOBS
+def _defer_job(interaction: dict, name: str, context, **extra) -> dict:
+    """버튼·입력 창처럼 디스코드 API를 여러 번 부르는 작업: '생각 중…'(나만 보임)으로 답하고 비동기 처리"""
+    _invoke_async(context.function_name, {"deferred": {
+        "name": name, "discord_id": _user_id(interaction), "guild_id": interaction.get("guild_id"),
+        "application_id": interaction["application_id"], "token": interaction["token"], **extra}})
+    return {"type": RESPONSE_DEFERRED, "data": {"flags": FLAG_EPHEMERAL}}
+
+
+def _component(interaction: dict, base_url: str, context=None) -> dict:
+    """/시작 체크리스트와 허브(시작 채널·모집글)의 버튼·메뉴"""
+    from core.jobs import FAMILIES, JOBS, family_of, job_of
     data, discord_id = interaction.get("data", {}), _user_id(interaction)
     cid = data.get("custom_id", "")
     value = (data.get("values") or [""])[0]
@@ -185,10 +197,158 @@ def _component(interaction: dict, base_url: str) -> dict:
         return _ephemeral(GUIDES[cid])
     if cid == "onb:mail":
         return _ephemeral(handle_command("메일연결", discord_id, {}, base_url=base_url, **_get_deps()))
+
+    # ── 허브 ──
+    uid = repo.find_user_id_by_discord(discord_id)
+    profile = repo.get_profile(uid) if uid else None
+    if cid == "hub:start":
+        return {"type": RESPONSE_MESSAGE, "data": _onboarding(discord_id)}
+    if cid in ("hub:find", "hub:findf"):
+        from channels.hub import find_message
+        family = value if cid == "hub:findf" and value in FAMILIES else (family_of(job_of(profile)) or "dev")
+        msg = find_message(repo, interaction.get("guild_id", ""), family, uid)
+        return {"type": RESPONSE_UPDATE if cid == "hub:findf" else RESPONSE_MESSAGE, "data": msg}
+    if cid == "hub:create":
+        if not job_of(profile):
+            return _ephemeral("먼저 🚀 **시작하기**에서 직무를 골라 주세요. 직무별로 스터디가 나뉘어요.")
+        from channels.hub import create_menu
+        return {"type": RESPONSE_MESSAGE, "data": create_menu(job_of(profile))}
+    if cid.startswith("hub:kind:"):
+        from channels.hub import create_modal
+        from core.jobs import KINDS
+        job = cid.split(":", 2)[2]
+        if job in JOBS and value in KINDS:
+            return create_modal(job, value)
+    if cid.startswith("hub:join:") and context is not None:
+        return _defer_job(interaction, "hub_join", context, study_id=cid.split(":", 2)[2])
+    if cid.startswith("hub:go:") and context is not None:
+        return _defer_job(interaction, "hub_start", context, study_id=cid.split(":", 2)[2])
     return _ephemeral("알 수 없는 버튼이에요.")
 
 
+def _bot():
+    from channels.discord_bot import BotClient
+    return BotClient()
+
+
+def _run_hub(job: dict, bot=None) -> str:
+    """허브 작업 (설정 · 개설 · 참여 · 시작). 결과는 나만 보이는 문구"""
+    from channels import hub
+    repo = _get_deps()["repo"]
+    bot = bot or _bot()
+    gid, bot_id = job.get("guild_id"), job["application_id"]
+    name = job["name"]
+    if name == "hub_setup":
+        cfg, created = hub.setup_hub(bot, repo, gid, bot_id)
+        if not created:
+            return f"이미 허브가 설정돼 있어요 → <#{cfg['startChannelId']}>"
+        return (f"✅ 허브를 만들었어요.\n- 시작: <#{cfg['startChannelId']}> (버튼 고정됨)\n"
+                f"- 스터디 모집: <#{cfg['recruitForumId']}>\n- 인증: <#{cfg['verifyForumId']}>\n"
+                "-# 스터디 채널은 인원이 차면 직무 분류별 카테고리 아래에 자동으로 생겨요.")
+    cfg = repo.get_guild_config(gid)
+    if not cfg:
+        return "이 서버에는 허브가 아직 없어요. 관리자가 `/허브설정`을 먼저 해 주세요."
+    uid = repo.ensure_user(job["discord_id"])
+    if name == "hub_create":
+        f = job["fields"]
+        try:
+            capacity = max(2, min(10, int(str(f.get("capacity") or "4").strip())))
+        except ValueError:
+            capacity = 4
+        study = hub.create_recruit(bot, repo, cfg, gid, uid, {
+            "name": (f.get("name") or "스터디").strip()[:40], "job": job["job"], "kind": job["kind"],
+            "capacity": capacity, "period": (f.get("period") or "").strip(), "mode": (f.get("mode") or "").strip(),
+            "intro": (f.get("intro") or "").strip()})
+        return f"📚 모집글을 올렸어요 → <#{study['forumPostId']}>\n-# 인원이 차거나 모집글의 **시작하기**를 누르면 비공개 채널이 생겨요."
+    if name == "hub_join":
+        return hub.join(bot, repo, cfg, job["study_id"], uid, bot_id)
+    if name == "hub_start":
+        ok, msg = hub.start(bot, repo, cfg, job["study_id"], uid, bot_id)
+        return f"▶️ 스터디를 시작했어요 → {msg}" if ok else msg
+    return "알 수 없는 작업이에요."
+
+
+def run_proof(job: dict, repo=None, bot=None, vision=None, ask=None, download=None, now=None) -> str:
+    """/인증: AI 확인 -> 기록·점수 -> 인증 포럼에 올리기 -> (스크랩) 미션 체크"""
+    import datetime as dt
+    from core import proof, review
+    from core.levels import POINTS, level_text
+    from core.mission import KST, today_kst
+    from core.tenancy import ai_limit
+    repo = repo or _get_deps()["repo"]
+    now = now or dt.datetime.now(KST)
+    day = today_kst()
+    opts = job.get("options") or {}
+    kind = opts.get("종류")
+    if kind not in ("wake", "meetup", "scrap"):
+        return "인증 종류를 골라 주세요."
+    uid = repo.ensure_user(job["discord_id"])
+    profile = repo.get_profile(uid) or {}
+    if not repo.consume_ai_quota(uid, day, ai_limit(profile)):
+        return "오늘 쓸 수 있는 AI 확인 횟수를 다 썼어요. 내일 다시 인증해 주세요."
+
+    file, text = None, ""
+    try:
+        if kind in ("wake", "meetup"):
+            att = job.get("attachment") or {}
+            if not att.get("url") or not str(att.get("content_type", "")).startswith("image/"):
+                return "사진을 함께 올려 주세요. (`사진` 칸에 이미지 첨부)"
+            from core import vision as vision_mod
+            image, mime = (download or vision_mod.download)(att["url"])
+            prompt = proof.wake_prompt() if kind == "wake" else proof.meetup_prompt()
+            result = (vision or vision_mod.ask_vision)(prompt, image, mime, proof.PHOTO_SPEC)
+            ok, reason = proof.judge_wake(result, now, profile.get("wakeTime")) if kind == "wake" \
+                else proof.judge_photo(result)
+            file = (f"proof.{(mime.split('/')[-1] or 'jpg')}", image, mime)
+            text = f"⏰ **{reason}** (AI 확인)" if kind == "wake" else f"👥 스터디 모임 인증 · {reason}"
+        else:
+            url, summary = (opts.get("링크") or "").strip(), (opts.get("내용") or "").strip()
+            if not url.startswith(("http://", "https://")):
+                return "기사·블로그 링크를 `링크` 칸에 넣어 주세요."
+            if len(summary) < proof.MIN_SUMMARY_CHARS:
+                return f"요약을 `내용` 칸에 {proof.MIN_SUMMARY_CHARS}자 이상, 3문장 정도로 써 주세요."
+            title = proof.fetch_title(url)
+            result = (ask or review.ask_ai)(proof.scrap_prompt(url, title, summary), spec=proof.SCRAP_SPEC)
+            ok, reason = proof.judge_scrap(result)
+            head = f"[{title}](<{url}>)" if title else f"<{url}>"
+            text = f"📰 {head} · {result.get('industry') or '기타'}\n> " + summary[:300].replace("\n", "\n> ")
+    except review.ReviewError as e:
+        print(json.dumps({"level": "error", "proof": e.code}))
+        return "AI 확인 중 문제가 생겼어요. 잠시 후 다시 인증해 주세요."
+    if not ok:
+        return f"❌ 인증되지 않았어요: {reason}"
+
+    if not repo.record_verify(uid, day, kind, {"reason": reason[:200]}):
+        return "✅ 확인됐어요. 다만 오늘 같은 종류의 인증은 이미 올라가 있어요."
+    points = repo.add_points(uid, POINTS["verify"])
+    post_id = None
+    cfg = repo.get_guild_config(job.get("guild_id"))
+    if cfg:
+        from channels.hub import post_verify
+        try:
+            post_id = post_verify(bot or _bot(), cfg, kind, job["discord_id"], text, file)
+        except Exception as e:  # 포럼에 못 올려도 인증 기록은 남는다
+            print(json.dumps({"level": "warn", "verify_post": repr(e)}))
+    if kind == "scrap":
+        mission = repo.get_mission(uid, day)
+        item = next((it for it in (mission or {}).get("items", []) if it.get("type") == "scrap"), None)
+        if item and item.get("status") != "done":
+            item.update(status="done", doneAt=now.isoformat())
+            repo.update_mission_items(uid, day, mission["items"])
+            _rerender_mission(job["discord_id"])
+    where = f" → <#{post_id}>" if post_id else ""
+    return f"✅ **{proof.KINDS[kind]['label']} 인증 완료**{where}\n-# +{POINTS['verify']}점 · {level_text(points)}"
+
+
 def _run_deferred(job: dict) -> dict:
+    if job.get("name", "").startswith("hub_") or job.get("name") == "proof":
+        try:
+            content = run_proof(job) if job["name"] == "proof" else _run_hub(job)
+        except Exception as e:
+            print(json.dumps({"level": "error", "command": job.get("name"), "error": repr(e)}))
+            content = "처리 중 문제가 생겼어요. 잠시 후 다시 시도해 주세요. (봇 권한: 채널·웹후크·스레드 관리가 필요해요)"
+        _edit_original(job["application_id"], job["token"], content)
+        return {"ok": True}
     if job.get("name") == "onboard_boj":
         try:
             note = handle_command("등록", job["discord_id"], job["options"], guild_id=job.get("guild_id"), **_get_deps())
@@ -342,17 +502,37 @@ def run_mail_job(job: dict, repo=None, notion=None, ask=None, rerender=None) -> 
         try:
             event = mailparse.classify(ask, m)
             if event:
-                actions.append(applications.apply_mail_event(notion, db, apps, event, m.get("date") or day.isoformat()))
+                action = applications.apply_mail_event(notion, db, apps, event, m.get("date") or day.isoformat())
+                action["kind"] = event["kind"]
+                actions.append(action)
         except (review.ReviewError, NotionError) as e:
             repo.release(key)  # 다음 전송 때 다시 시도
             print(json.dumps({"level": "error", "mail_job": getattr(e, "code", repr(e))}))
     changed = [a for a in actions if a["action"] != "unchanged"]
+    if any(a.get("kind") == "applied" and a["action"] != "unchanged" for a in actions):
+        _auto_apply_proof(repo, profile, day)
     if changed:
         applications.sync_today(repo, notion, profile, day, dt.datetime.now(KST).isoformat())
         (rerender or _rerender_mission)(profile.get("discordId"))
     print(json.dumps({"level": "info", "mail_job": len(job["messages"]),
                       "actions": [{"action": a["action"], "stage": a["stage"]} for a in actions]}, ensure_ascii=False))
     return {"ok": True, "actions": actions}
+
+
+def _auto_apply_proof(repo, profile: dict, day, bot=None) -> None:
+    """지원 완료 메일 = 1일1지원 인증 (스크린샷 필요 없음). 하루 한 번, 회사 이름은 올리지 않는다"""
+    from core.levels import POINTS
+    uid = profile["userId"]
+    if not repo.record_verify(uid, day, "apply", {"source": "mail"}):
+        return
+    repo.add_points(uid, POINTS["apply"])
+    cfg = repo.get_guild_config(profile.get("homeGuildId"))
+    if cfg and profile.get("discordId"):
+        from channels.hub import post_verify
+        try:
+            post_verify(bot or _bot(), cfg, "apply", profile["discordId"], "📮 **1일1지원** · 지원 완료 메일로 확인됐어요 (회사명 비공개)")
+        except Exception as e:
+            print(json.dumps({"level": "warn", "apply_post": repr(e)}))
 
 
 def run_code_review(job: dict, send_post=None, fetch=None, ask=None, repo=None) -> dict:
@@ -450,12 +630,16 @@ def handler(event, context):
     base_url = f"https://{(event.get('requestContext') or {}).get('domainName', '')}"
 
     if interaction.get("type") == MESSAGE_COMPONENT:
-        return _response(200, _component(interaction, base_url))
+        return _response(200, _component(interaction, base_url, context))
 
     if interaction.get("type") == MODAL_SUBMIT:
         data = interaction.get("data", {})
         values = {c["custom_id"]: c.get("value", "") for row in data.get("components", [])
                   for c in row.get("components", [])}
+        if data.get("custom_id", "").startswith("hub:new:"):  # 스터디 개설 입력 창
+            _, _, job_id, kind = data["custom_id"].split(":", 3)
+            return _response(200, _defer_job(interaction, "hub_create", context, job=job_id, kind=kind,
+                                             fields={k: values.get(k, "") for k in ("name", "capacity", "period", "mode", "intro")}))
         if data.get("custom_id") == "onb:boj":  # solved.ac 조회가 있어 '나중에 고치기'로 답한다
             options = {"백준아이디": values.get("boj", "").strip()}
             if values.get("tier", "").strip():
@@ -476,6 +660,18 @@ def handler(event, context):
     if interaction.get("type") == APPLICATION_COMMAND:
         data = interaction.get("data", {})
         name = data.get("name", "")
+        if name == "허브설정":
+            from channels.discord_bot import is_admin
+            if not is_admin((interaction.get("member") or {}).get("permissions")):
+                return _response(200, _ephemeral("허브 설정은 서버 관리자(서버 관리 권한)만 할 수 있어요."))
+            return _response(200, _defer_job(interaction, "hub_setup", context))
+        if name == "인증":
+            opts = {o["name"]: o.get("value") for o in data.get("options", [])}
+            att_id = opts.pop("사진", None)
+            att = ((data.get("resolved") or {}).get("attachments") or {}).get(str(att_id)) if att_id else None
+            return _response(200, _defer_job(interaction, "proof", context, options=opts,
+                                             attachment={"url": att.get("url"), "content_type": att.get("content_type")}
+                                             if att else None))
         if name == "시작":  # 저장소 조회만 해서 바로 답할 수 있다
             return _response(200, {"type": RESPONSE_MESSAGE, "data": _onboarding(_user_id(interaction))})
         if name == "면접답변":  # 입력 창은 3초 안에 바로 띄워야 해서 즉시 응답

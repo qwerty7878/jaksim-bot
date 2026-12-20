@@ -249,7 +249,10 @@ def _register(discord_id: str, options: dict, repo, solvedac, guild_id: str | No
 
     user_id, created = repo.save_profile(discord_id, boj_id, user["handle"], base_level, source)
     study_line = ""
-    if guild_id:  # 서버에서 등록하면 그 서버의 스터디에 가입 (DM이면 개인 모드)
+    if guild_id and (getattr(repo, "get_guild_config", lambda g: None)(guild_id) or {}).get("startChannelId"):
+        repo.set_home_guild(user_id, guild_id)  # 허브 서버: 스터디는 🔍 스터디 찾기로 참여
+        study_line = "\n이제 🔍 **스터디 찾기**로 같은 직무 스터디에 참여해 보세요."
+    elif guild_id:  # 개인 서버 방식: 서버의 스터디에 가입 (DM이면 개인 모드)
         _, role, joined = repo.join_study_for_guild(guild_id, user_id)
         if joined:
             study_line = f"\n이 서버의 스터디에 **{ROLE_LABELS.get(role, role)}**로 가입했어요."

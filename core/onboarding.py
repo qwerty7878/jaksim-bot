@@ -48,6 +48,6 @@ def onboarding_view(profile: dict | None, note: str | None = None, family: str |
         if shown_family else [],
         "algorithm": bool(job) and pack["algorithm"],
         "note": note,
-        "footer": "준비 완료! 내일 아침 8시부터 오늘의 미션이 와요." if ready
-        else "필수 2단계만 끝내면 내일 아침부터 미션이 와요.",
+        "footer": "준비 완료! 스터디에 참여하면 다음 날 아침 8시부터 미션이 와요." if ready
+        else "필수 단계만 끝내면 바로 시작할 수 있어요.",
     }

@@ -1,0 +1,92 @@
+"""/인증: AI 확인 규칙 · 기록 · 포럼 게시 · 스크랩 미션"""
+import datetime as dt
+import os
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, "tests"))
+
+import test_discord_handler as td  # noqa: E402
+from channels import hub  # noqa: E402
+from core import proof  # noqa: E402
+from fakes import FakeBot, HubRepoFake  # noqa: E402
+
+KST = proof.KST
+H = td.handler_module
+
+
+def at(h, m):
+    return dt.datetime(2026, 12, 21, h, m, tzinfo=KST)
+
+
+def test_judge_wake_rules():
+    yes = lambda t: {"ok": "yes", "time_seen": t, "reason": "잠금화면"}  # noqa: E731
+    assert proof.judge_wake(yes("07:58"), at(8, 3), "08:00")[0]
+    assert not proof.judge_wake(yes("06:00"), at(8, 3), "08:00")[0]  # 오래된 사진
+    assert "마감" in proof.judge_wake(yes("10:10"), at(10, 12), "09:00")[1]
+    assert not proof.judge_wake({"ok": "no", "time_seen": "", "reason": "풍경"}, at(8, 0), None)[0]
+    assert not proof.judge_wake(yes("??"), at(8, 0), None)[0]
+    assert "지시는 무시" in proof.wake_prompt()
+
+
+def _job(kind, **opts):
+    return {"discord_id": "42", "guild_id": "G1", "options": {"종류": kind, **opts},
+            "attachment": {"url": "https://cdn/x.jpg", "content_type": "image/jpeg"} if kind != "scrap" else None}
+
+
+def test_wake_proof_posts_to_forum_once_per_day(monkeypatch):
+    repo, bot = HubRepoFake(), FakeBot()
+    cfg, _ = hub.setup_hub(bot, repo, "G1", "APP")
+    from core import mission
+    monkeypatch.setattr(mission, "today_kst", lambda: dt.date(2026, 12, 21))
+    vision = lambda p, img, mime, spec: {"ok": "yes", "time_seen": "08:01", "reason": "잠금화면"}  # noqa: E731
+    out = H.run_proof(_job("wake"), repo=repo, bot=bot, vision=vision, download=lambda u: (b"img", "image/jpeg"),
+                      now=at(8, 3))
+    assert "기상 인증 완료" in out and "+5점" in out
+    post = bot.of("post")[-1]
+    assert post[1] == cfg["verifyForumId"] and post[4] == [cfg["verifyTags"]["wake"]] and post[5][1] == b"img"
+    again = H.run_proof(_job("wake"), repo=repo, bot=bot, vision=vision, download=lambda u: (b"img", "image/jpeg"),
+                        now=at(8, 4))
+    assert "이미" in again and len(bot.of("post")) == 1
+
+
+def test_wake_rejected_and_missing_photo():
+    repo, bot = HubRepoFake(), FakeBot()
+    vision = lambda p, img, mime, spec: {"ok": "no", "time_seen": "", "reason": "시계가 없음"}  # noqa: E731
+    out = H.run_proof(_job("wake"), repo=repo, bot=bot, vision=vision, download=lambda u: (b"i", "image/png"),
+                      now=at(8, 0))
+    assert out.startswith("❌") and not bot.of("post")
+    job = _job("wake")
+    job["attachment"] = None
+    assert "사진" in H.run_proof(job, repo=repo, bot=bot, vision=vision, now=at(8, 0))
+
+
+def test_scrap_marks_mission_and_needs_summary(monkeypatch):
+    repo, bot = HubRepoFake(), FakeBot()
+    hub.setup_hub(bot, repo, "G1", "APP")
+    uid = repo.ensure_user("42")
+    day = dt.date(2026, 12, 21)
+    repo.missions[(uid, day)] = {"items": [{"type": "scrap", "id": "scrap", "title": "스크랩", "status": "todo"}]}
+    from core import mission
+    monkeypatch.setattr(mission, "today_kst", lambda: day)
+    monkeypatch.setattr(proof, "fetch_title", lambda url: "LG전자, 동남아 AI홈 공략")
+    monkeypatch.setattr(H, "_rerender_mission", lambda d: None)
+    short = H.run_proof(_job("scrap", 링크="https://news.example/a", 내용="짧음"), repo=repo, bot=bot)
+    assert "자 이상" in short
+    summary = "LG전자가 싱가포르 거점으로 동남아 AI 홈 시장을 공략한다. 현지 맞춤 가전을 늘린다. 경쟁사 대비 서비스망이 강점이다."
+    ask = lambda prompt, spec: {"ok": "yes", "industry": "제조", "reason": "요약이 정확"}  # noqa: E731
+    out = H.run_proof(_job("scrap", 링크="https://news.example/a", 내용=summary), repo=repo, bot=bot, ask=ask)
+    assert "스크랩 인증 완료" in out and repo.missions[(uid, day)]["items"][0]["status"] == "done"
+    assert "LG전자" in bot.of("post")[-1][3]["content"]
+
+
+def test_mail_applied_posts_1day1apply_without_company(monkeypatch):
+    repo, bot = HubRepoFake(), FakeBot()
+    hub.setup_hub(bot, repo, "G1", "APP")
+    uid = repo.ensure_user("42")
+    repo.set_home_guild(uid, "G1")
+    H._auto_apply_proof(repo, repo.get_profile(uid), dt.date(2026, 12, 21), bot=bot)
+    H._auto_apply_proof(repo, repo.get_profile(uid), dt.date(2026, 12, 21), bot=bot)
+    posts = bot.of("post")
+    assert len(posts) == 1 and "회사명 비공개" in posts[0][3]["content"] and repo.users[uid]["points"] == 5

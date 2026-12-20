@@ -18,6 +18,20 @@ class TenancyFake:
         cap = self.ai_limit_override if self.ai_limit_override is not None else limit
         return self._ai <= cap
 
+    def record_verify(self, user_id, day, kind, meta=None):
+        seen = self.__dict__.setdefault("_verifies", set())
+        if (user_id, day, kind) in seen:
+            return False
+        seen.add((user_id, day, kind))
+        return True
+
+    def add_points(self, user_id, n):
+        self.__dict__["_points"] = self.__dict__.get("_points", 0) + n
+        return self._points
+
+    def get_guild_config(self, guild_id):
+        return None
+
     def release(self, key):
         self.__dict__.setdefault("_claimed", set()).discard(key)
 
@@ -137,3 +151,46 @@ class HubRepoFake(TenancyFake):
 
     def recent_job_questions(self, job, limit=20):
         return [q["title"] for (j, _), q in self.jobq.items() if j == job]
+
+
+class FakeBot:
+    """디스코드 REST 호출을 기록만 한다"""
+
+    def __init__(self):
+        self.calls, self._n = [], 100
+
+    def _id(self):
+        self._n += 1
+        return str(self._n)
+
+    def create_channel(self, guild_id, name, kind=0, parent_id=None, overwrites=None, topic=None, tags=None):
+        ch = {"id": self._id(), "name": name, "type": kind, "parent_id": parent_id, "overwrites": overwrites}
+        if tags:
+            ch["available_tags"] = [{"id": self._id(), "name": t["name"]} for t in tags]
+        self.calls.append(("create_channel", ch))
+        return ch
+
+    def send(self, channel_id, payload):
+        self.calls.append(("send", channel_id, payload))
+        return {"id": self._id()}
+
+    def pin(self, c, m):
+        self.calls.append(("pin", c, m))
+
+    def start_forum_post(self, forum_id, title, message, tag_ids, file=None):
+        pid = self._id()
+        self.calls.append(("post", forum_id, title, message, tag_ids, file))
+        return {"id": pid}
+
+    def edit_message(self, c, m, payload):
+        self.calls.append(("edit_message", c, m, payload))
+
+    def edit_channel(self, c, **f):
+        self.calls.append(("edit_channel", c, f))
+
+    def create_webhook(self, c, name="x"):
+        self.calls.append(("webhook", c))
+        return f"https://discord.com/api/webhooks/{c}/tok"
+
+    def of(self, name):
+        return [c for c in self.calls if c[0] == name]

@@ -23,6 +23,8 @@ def remind_view(discord_id: str, items: list[dict], hours_left: int) -> dict | N
             from core.interview import TRACKS
             t = TRACKS.get(it.get("track"), {"emoji": "🎤", "label": "면접"})
             rows.append({"text": it["title"], "meta": f"{t['emoji']} {t['label']} · `/면접답변`", "url": None})
+        elif it["type"] == "scrap":
+            rows.append({"text": it["title"], "meta": "📰 스크랩 · `/인증`", "url": None})
         elif it["type"] == "apply":
             from core.applications import item_meta
             from core.mission import today_kst

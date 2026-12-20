@@ -217,12 +217,14 @@ class Repo:
         self._put_membership(study_id, user_id, role)
         return study, role, True
 
-    def _put_membership(self, study_id: str, user_id: str, role: str) -> None:
+    def _put_membership(self, study_id: str, user_id: str, role: str, primary: bool = True) -> None:
         now = _now()
         self.table.put_item(Item={"PK": f"STUDY#{study_id}", "SK": f"MEMBER#{user_id}",
                                   "studyId": study_id, "userId": user_id, "role": role, "joinedAt": now})
         self.table.put_item(Item={"PK": f"USER#{user_id}", "SK": f"STUDY#{study_id}",
                                   "studyId": study_id, "role": role, "joinedAt": now})
+        if not primary:  # 허브 스터디는 채널이 생긴 뒤에 기본 스터디가 된다 (set_primary_study)
+            return
         # 처음 가입한 스터디가 미션을 받는 기본 스터디가 된다
         self.table.update_item(
             Key={"PK": f"USER#{user_id}", "SK": "PROFILE"},
@@ -350,6 +352,83 @@ class Repo:
         self.table.update_item(Key={"PK": f"USER#{user_id}", "SK": "PROFILE"},
                                UpdateExpression="SET homeGuildId = if_not_exists(homeGuildId, :g)",
                                ExpressionAttributeValues={":g": guild_id})
+
+    def add_points(self, user_id: str, n: int) -> int:
+        res = self.table.update_item(Key={"PK": f"USER#{user_id}", "SK": "PROFILE"},
+                                     UpdateExpression="ADD points :n", ExpressionAttributeValues={":n": n},
+                                     ReturnValues="UPDATED_NEW")
+        return int(res.get("Attributes", {}).get("points", 0))
+
+    # ── 커뮤니티 허브 (서버 하나에 스터디 여러 개) ──
+    def get_guild_config(self, guild_id: str | None) -> dict | None:
+        if not guild_id:
+            return None
+        return _plain(self.table.get_item(Key={"PK": f"GUILD#{guild_id}", "SK": "CONFIG"}).get("Item"))
+
+    def save_guild_config(self, guild_id: str, cfg: dict) -> None:
+        self.table.put_item(Item={**cfg, "PK": f"GUILD#{guild_id}", "SK": "CONFIG", "guildId": guild_id,
+                                  "updatedAt": _now()})
+
+    def create_hub_study(self, guild_id: str, owner_id: str, fields: dict) -> dict:
+        """모집 중인 스터디를 만든다. fields: name, job, family, kind, capacity, period, mode, intro"""
+        sid = str(uuid.uuid4())
+        study = {"PK": f"STUDY#{sid}", "SK": "META", "studyId": sid, "guildId": guild_id, "mode": "hub",
+                 "status": "recruiting", "ownerId": owner_id, "timezone": DEFAULT_TIMEZONE, "plan": DEFAULT_PLAN,
+                 "createdAt": _now(), **fields}
+        self.table.put_item(Item=study)
+        self.table.put_item(Item={"PK": f"RECRUIT#{guild_id}#{fields['family']}", "SK": f"STUDY#{sid}",
+                                  "studyId": sid, "createdAt": study["createdAt"]})
+        self._put_membership(sid, owner_id, "owner", primary=False)
+        return _plain(study)
+
+    def update_study(self, study_id: str, **fields) -> None:
+        if not fields:
+            return
+        names = {f"#f{i}": k for i, k in enumerate(fields)}
+        values = {f":v{i}": v for i, v in enumerate(fields.values())}
+        self.table.update_item(Key={"PK": f"STUDY#{study_id}", "SK": "META"},
+                               UpdateExpression="SET " + ", ".join(f"#f{i} = :v{i}" for i in range(len(fields))),
+                               ExpressionAttributeNames=names, ExpressionAttributeValues=values)
+
+    def close_recruit(self, guild_id: str, family: str, study_id: str) -> None:
+        self.table.delete_item(Key={"PK": f"RECRUIT#{guild_id}#{family}", "SK": f"STUDY#{study_id}"})
+
+    def list_recruiting(self, guild_id: str, family: str) -> list[dict]:
+        ids = [x["studyId"] for x in self._query_all(f"RECRUIT#{guild_id}#{family}", "STUDY#")]
+        studies = [self.get_study(i) for i in ids]
+        return sorted([s for s in studies if s and s.get("status") == "recruiting"],
+                      key=lambda s: s.get("createdAt", ""), reverse=True)
+
+    def join_hub_study(self, study_id: str, user_id: str) -> str:
+        """반환: joined | already | full | closed"""
+        study = self.get_study(study_id)
+        if not study or study.get("status") != "recruiting":
+            return "closed"
+        if self.get_membership(study_id, user_id):
+            return "already"
+        if len(self.list_members(study_id)) >= int(study.get("capacity") or 99):
+            return "full"
+        self._put_membership(study_id, user_id, "member", primary=False)
+        return "joined"
+
+    def set_primary_study(self, user_id: str, study_id: str) -> None:
+        """스터디 채널이 생긴 뒤에 미션을 받을 기본 스터디로 (이미 있으면 그대로)"""
+        self.table.update_item(Key={"PK": f"USER#{user_id}", "SK": "PROFILE"},
+                               UpdateExpression="SET primaryStudyId = if_not_exists(primaryStudyId, :s)",
+                               ExpressionAttributeValues={":s": study_id})
+
+    # ── 인증 기록 ──
+    def record_verify(self, user_id: str, day: dt.date, kind: str, meta: dict | None = None) -> bool:
+        """하루에 종류별 한 번만 기록. 처음이면 True"""
+        try:
+            self.table.put_item(Item={"PK": f"USER#{user_id}", "SK": f"VERIFY#{day.isoformat()}#{kind}",
+                                      "kind": kind, "date": day.isoformat(), "at": _now(), **(meta or {})},
+                                ConditionExpression="attribute_not_exists(SK)")
+            return True
+        except ClientError as e:
+            if _conditional_failed(e):
+                return False
+            raise
 
     # ── 직무 면접 질문 (직무별 하루 1개) ──
     def get_job_question(self, job: str, day: dt.date) -> dict | None:

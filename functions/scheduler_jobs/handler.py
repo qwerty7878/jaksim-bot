@@ -187,6 +187,9 @@ def judge(repo, webhook_url: str, day: dt.date | None = None, send=discord.post,
             streak, best = next_streak(profile, day, result)
             repo.set_mission_result(profile["userId"], day, result, done, total)
             repo.set_streak(profile["userId"], streak, best, day)
+            if result == "success" and hasattr(repo, "add_points"):
+                from core.levels import POINTS
+                repo.add_points(profile["userId"], POINTS["mission_success"])
             rows.append({"discordId": profile["discordId"], "result": result, "done": done, "total": total,
                          "streak": streak})
         if rows:
@@ -198,6 +201,57 @@ def judge(repo, webhook_url: str, day: dt.date | None = None, send=discord.post,
     return result
 
 
+INACTIVE_DAYS = 7
+
+
+def weekly(repo, today: dt.date | None = None, bot="auto") -> dict:
+    """매주 월요일: 허브 스터디 중 7일 동안 아무도 미션을 하나도 끝내지 않은 곳에 경고,
+    경고 뒤에도 7일 더 활동이 없으면 채널을 잠그고 종료 (체인지업처럼 손으로 정리하던 일)"""
+    today = today or today_kst()
+    warned, ended = [], []
+    if bot == "auto":
+        from channels.discord_bot import BotClient, DiscordError
+        try:
+            bot = BotClient()
+        except DiscordError:
+            bot = None
+    for study in repo.list_studies():
+        if study.get("mode") != "hub" or study.get("status") != "active":
+            continue
+        members = repo.list_members(study["studyId"])
+        active = False
+        for m in members:
+            for k in range(1, INACTIVE_DAYS + 1):
+                mission = repo.get_mission(m["userId"], today - dt.timedelta(days=k))
+                if mission and any(it.get("status") == "done" for it in mission.get("items") or []):
+                    active = True
+                    break
+            if active:
+                break
+        if active:
+            if study.get("warnedAt"):
+                repo.update_study(study["studyId"], warnedAt="")
+            continue
+        if not study.get("warnedAt"):
+            repo.update_study(study["studyId"], warnedAt=today.isoformat())
+            if bot and study.get("channelId"):
+                bot.send(study["channelId"], {"content": "⚠️ 지난 7일 동안 완료된 미션이 없어요. "
+                                                         "다음 주 월요일까지 활동이 없으면 이 스터디는 종료되고 채널이 잠겨요.",
+                                              "allowed_mentions": {"parse": []}})
+            warned.append(study["studyId"])
+        else:
+            repo.update_study(study["studyId"], status="ended", endedAt=today.isoformat())
+            if bot and study.get("channelId"):
+                bot.send(study["channelId"], {"content": "⚫ 활동이 없어 스터디를 종료했어요. 기록은 남아 있어요. "
+                                                         "다시 하고 싶으면 🔍 스터디 찾기·개설로 새로 시작해 주세요.",
+                                              "allowed_mentions": {"parse": []}})
+                bot.edit_channel(study["channelId"], name=f"종료-{study.get('name', 'study')}"[:90])
+            ended.append(study["studyId"])
+    result = {"job": "weekly", "warned": len(warned), "ended": len(ended)}
+    print(json.dumps(result))
+    return result
+
+
 def handler(event, context):
     event = event or {}
     job = event.get("job")
@@ -205,6 +259,9 @@ def handler(event, context):
         from core.repo import Repo
         from core.solvedac import SolvedAcClient
         return morning(Repo(), SolvedAcClient(), os.environ["DISCORD_WEBHOOK_URL"], bool(event.get("force")))
+    if job == "weekly":
+        from core.repo import Repo
+        return weekly(Repo())
     if job in ("evening", "judge"):
         from core.repo import Repo
         url = os.environ["DISCORD_WEBHOOK_URL"]

@@ -66,6 +66,10 @@ def build_mission(client, profile: dict, day: dt.date, sql_problems: list[dict] 
         source = {"cs_advanced": "notion", "job": "ai"}.get(q["track"], "bank")
         items.append({"type": "interview", "source": source, **q, "label": q["track"], "verifier": "ai_grade",
                       "status": "todo"})
+
+    if pack["scrap"]:  # 경제신문·기술 블로그 스크랩: /인증 종류:스크랩 (AI가 요약 확인)
+        items.append({"type": "scrap", "id": f"scrap-{day.isoformat()}", "title": "신문·블로그 스크랩 1건",
+                      "verifier": "scrap_ai", "status": "todo"})
     return items
 
 
@@ -100,6 +104,9 @@ def mission_view(discord_id: str, day: dt.date, items: list[dict], base_level: i
             meta = f"{t['emoji']} {t['label']}" + (f" · {it['score']}점" if is_done and it.get("score") is not None
                                                   else " · `/면접답변`")
             rows.append({"text": it["title"], "meta": meta, "url": None, "done": is_done})
+        elif it["type"] == "scrap":
+            rows.append({"text": it["title"], "meta": "📰 스크랩 · `/인증`", "url": None,
+                         "done": it.get("status") == "done"})
         elif it["type"] == "apply":
             from core.applications import item_meta
             rows.append({"text": it["title"], "meta": item_meta(it, day), "url": it.get("url"),
@@ -118,7 +125,8 @@ def mission_view(discord_id: str, day: dt.date, items: list[dict], base_level: i
         "empty": None if items else "오늘은 추천할 문제를 찾지 못했어요. `/등록`으로 백준 아이디와 기준 티어를 확인해 주세요.",
         "streak": streak,
         "notes": list(notes or []),  # 미션은 아니지만 알려 줄 것 (예: 면접 진행 중인 회사)
-        "footer": "백준허브로 제출하면 자동 체크 · 면접 질문은 `/면접답변`으로 답하면 AI가 채점해요" + (f" · 추천 기준 {level_to_korean(base_level)}" if base_level else ""),
+        "footer": "풀면 자동 체크 · 면접은 `/면접답변`, 스크랩·기상은 `/인증` · 바로 확인은 `/확인`"
+                  + (f" · 추천 기준 {level_to_korean(base_level)}" if base_level else ""),
     }
 
 

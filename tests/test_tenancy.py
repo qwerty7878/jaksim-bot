@@ -125,3 +125,37 @@ def test_set_goal_persists(repo):
     uid = repo.find_user_id_by_discord("1")
     repo.set_goal(uid, "frontend")
     assert repo.get_profile(uid)["goal"] == "frontend"
+
+
+def test_hub_repo_flow(repo):
+    uid = repo.ensure_user("d1")
+    assert repo.ensure_user("d1") == uid and repo.get_profile(uid)["plan"] == "free"
+    repo.set_job(uid, "marketing")
+    repo.set_home_guild(uid, "G1")
+    repo.set_home_guild(uid, "G2")  # 처음 서버 유지
+    p = repo.get_profile(uid)
+    assert p["job"] == "marketing" and p["homeGuildId"] == "G1"
+    assert repo.add_points(uid, 5) == 5 and repo.add_points(uid, 10) == 15
+
+    repo.save_guild_config("G1", {"startChannelId": "C", "recruitTags": {"family:dev": "t1"}})
+    assert repo.get_guild_config("G1")["recruitTags"]["family:dev"] == "t1" and repo.get_guild_config(None) is None
+
+    s = repo.create_hub_study("G1", uid, {"name": "s", "job": "marketing", "family": "biz", "kind": "resume",
+                                          "capacity": 2})
+    assert [x["studyId"] for x in repo.list_recruiting("G1", "biz")] == [s["studyId"]]
+    assert repo.get_profile(uid).get("primaryStudyId") is None  # 채널이 생기기 전에는 기본 스터디가 아니다
+    u2, u3 = repo.ensure_user("d2"), repo.ensure_user("d3")
+    assert repo.join_hub_study(s["studyId"], u2) == "joined"
+    assert repo.join_hub_study(s["studyId"], u2) == "already"
+    assert repo.join_hub_study(s["studyId"], u3) == "full"
+    repo.update_study(s["studyId"], status="active", channelId="CH", webhookUrl="https://w")
+    repo.close_recruit("G1", "biz", s["studyId"])
+    assert repo.list_recruiting("G1", "biz") == [] and repo.get_study(s["studyId"])["webhookUrl"] == "https://w"
+    repo.set_primary_study(uid, s["studyId"])
+    assert repo.get_profile(uid)["primaryStudyId"] == s["studyId"]
+
+    assert repo.record_verify(uid, D, "wake") and not repo.record_verify(uid, D, "wake")
+    repo.save_job_question("marketing", D, {"title": "Q1", "key": ["a"]})
+    repo.save_job_question("marketing", D + dt.timedelta(days=1), {"title": "Q2", "key": ["b"]})
+    assert repo.get_job_question("marketing", D)["title"] == "Q1"
+    assert repo.recent_job_questions("marketing") == ["Q1", "Q2"]

@@ -35,8 +35,20 @@ def study_groups(repo, default_webhook: str | None) -> list[dict]:
     """
     profiles = {p["userId"]: p for p in repo.list_profiles()}
     groups, placed = [], set()
+    hub_cache: dict = {}
+
+    def is_hub(guild_id):
+        if not guild_id:
+            return False
+        if guild_id not in hub_cache:
+            hub_cache[guild_id] = bool((getattr(repo, "get_guild_config", lambda g: None)(guild_id) or {})
+                                       .get("startChannelId"))
+        return hub_cache[guild_id]
+
     for study in repo.list_studies():
         sid = study["studyId"]
+        if study.get("mode") == "hub" and study.get("status") != "active":
+            continue  # 모집 중·종료된 허브 스터디는 미션을 보내지 않는다
         members = []
         for m in repo.list_members(sid):
             p = profiles.get(m["userId"])
@@ -44,8 +56,11 @@ def study_groups(repo, default_webhook: str | None) -> list[dict]:
                 members.append(p)
                 placed.add(m["userId"])
         if members:
-            groups.append({"study": study, "profiles": members, "webhook": study.get("webhookUrl") or default_webhook})
-    rest = [p for uid, p in profiles.items() if uid not in placed]
+            # 허브 스터디는 자기 채널 웹훅으로만 보낸다 (운영자 기본 채널로 새지 않게)
+            hook = study.get("webhookUrl") if study.get("mode") == "hub" else (study.get("webhookUrl") or default_webhook)
+            groups.append({"study": study, "profiles": members, "webhook": hook})
+    # 스터디가 없는 사람: 허브 서버에서 시작한 사람은 스터디에 참여할 때까지 미션 없음, 그 외는 기본 채널
+    rest = [p for uid, p in profiles.items() if uid not in placed and not is_hub(p.get("homeGuildId"))]
     if rest:
         groups.append({"study": None, "profiles": rest, "webhook": default_webhook})
     return [g for g in groups if g["webhook"]]
