@@ -224,6 +224,73 @@ def github_push(headers: dict, body: str, repo, send_edit=None, send_post=None, 
     return 200, {"ok": True, "updated": newly}
 
 
+MAIL_LIMIT_PER_DAY = 40  # 메일 분류 AI 호출 한도 (코드 리뷰·면접 채점 한도와 따로 센다)
+MAX_MAILS_PER_PUSH = 15
+
+
+def mail_push(headers: dict, body: str, repo, enqueue) -> tuple[int, dict]:
+    """Apps Script가 보낸 채용 메일 묶음. 서명만 확인하고 바로 202 (AI 분류는 비동기로)"""
+    from core.github import verify_signature
+    try:
+        payload = json.loads(body)
+        key = str(payload["key"])
+        messages = payload.get("messages") or []
+    except (ValueError, KeyError, TypeError):
+        return 400, {"error": "bad payload"}
+    link = repo.find_mail_link(key)
+    if not link:
+        return 404, {"error": "unknown key"}  # /메일연결을 다시 하면 예전 키는 사라진다
+    if not verify_signature(link["secret"], body.encode(), headers.get("x-jaksim-signature")):
+        return 401, {"error": "invalid signature"}
+    msgs = [{k: str(m.get(k, ""))[:2000 if k == "body" else 300] for k in ("id", "from", "subject", "date", "body")}
+            for m in messages[:MAX_MAILS_PER_PUSH] if m.get("id")]
+    if msgs:
+        enqueue({"user_id": link["userId"], "messages": msgs})
+    return 202, {"ok": True, "accepted": len(msgs)}
+
+
+def run_mail_job(job: dict, repo=None, notion=None, ask=None, rerender=None) -> dict:
+    """채용 메일 분류 -> 노션 반영 -> 오늘 미션 다시 계산"""
+    import datetime as dt
+    from core import applications, mailparse, review
+    from core.mission import KST, today_kst
+    from core.notion import NotionError
+
+    deps = _get_deps() if repo is None or notion is None else {}
+    repo = repo or deps["repo"]
+    notion = notion if notion is not None else deps.get("notion")
+    ask = ask or review.ask_ai
+    uid, day = job["user_id"], today_kst()
+    profile = repo.get_profile(uid) or {}
+    db = profile.get("notionApplyDbId")
+    if not db or notion is None:
+        return {"ok": False, "error": "notion_not_connected"}
+
+    apps = applications.load_applications(notion, db)
+    actions = []
+    for m in job["messages"]:
+        key = f"mail#{uid}#{m['id']}"
+        if not repo.claim_once(key, ttl_days=30):
+            continue  # 이미 처리한 메일 (Apps Script가 겹쳐 보내도 한 번만)
+        if not repo.consume_ai_quota(uid, day, MAIL_LIMIT_PER_DAY, attr="mailCalls"):
+            repo.release(key)
+            break
+        try:
+            event = mailparse.classify(ask, m)
+            if event:
+                actions.append(applications.apply_mail_event(notion, db, apps, event, m.get("date") or day.isoformat()))
+        except (review.ReviewError, NotionError) as e:
+            repo.release(key)  # 다음 전송 때 다시 시도
+            print(json.dumps({"level": "error", "mail_job": getattr(e, "code", repr(e))}))
+    changed = [a for a in actions if a["action"] != "unchanged"]
+    if changed:
+        applications.sync_today(repo, notion, profile, day, dt.datetime.now(KST).isoformat())
+        (rerender or _rerender_mission)(profile.get("discordId"))
+    print(json.dumps({"level": "info", "mail_job": len(job["messages"]),
+                      "actions": [{"action": a["action"], "stage": a["stage"]} for a in actions]}, ensure_ascii=False))
+    return {"ok": True, "actions": actions}
+
+
 def run_code_review(job: dict, send_post=None, fetch=None, ask=None, repo=None) -> dict:
     """비동기로 불려서 리뷰를 만들고 채널에 올린다.
     비동기 호출은 실패하면 AWS가 최대 2번 다시 부르므로, 같은 커밋·문제는 한 번만 리뷰한다."""
@@ -292,11 +359,17 @@ def handler(event, context):
         return _run_deferred(event["deferred"])
     if "code_review" in event:
         return run_code_review(event["code_review"])
+    if "mail_job" in event:
+        return run_mail_job(event["mail_job"])
 
     headers = {k.lower(): v for k, v in (event.get("headers") or {}).items()}
     body = event.get("body") or ""
     if event.get("isBase64Encoded"):
         body = base64.b64decode(body).decode("utf-8")
+
+    if event.get("rawPath", "/").rstrip("/") == "/mail":
+        enqueue = lambda job: _invoke_async(context.function_name, {"mail_job": job})  # noqa: E731
+        return _response(*mail_push(headers, body, _get_deps()["repo"], enqueue))
 
     if event.get("rawPath", "/").rstrip("/") == "/github":
         enqueue = lambda job: _invoke_async(context.function_name, {"code_review": job})  # noqa: E731

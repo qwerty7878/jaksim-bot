@@ -126,6 +126,59 @@ def sync_today(repo, notion, profile: dict, day: dt.date, now_iso: str) -> dict:
     return {"apps": apps, "mission": mission, "newly": newly}
 
 
+def _props(company: str | None = None, role: str | None = None, stage: str | None = None,
+           submitted: bool | None = None) -> dict:
+    p = {}
+    if company is not None:
+        p[PROPS["company"]] = {"title": [{"text": {"content": company[:100]}}]}
+    if role:
+        p[PROPS["role"]] = {"rich_text": [{"text": {"content": role[:100]}}]}
+    if stage is not None:
+        p[PROPS["stage"]] = {"status": {"name": stage}}
+    if submitted is not None:
+        p[PROPS["submitted"]] = {"checkbox": submitted}
+    return p
+
+
+def apply_mail_event(notion, database_id: str, apps: list[dict], event: dict, mail_date: str) -> dict:
+    """채용 메일 하나를 노션 지원 현황에 반영. 단계는 앞으로만 간다 (늦게 온 메일이 되돌리지 않게).
+    반환: {"action": created|advanced|noted|unchanged, "company", "stage"}"""
+    from core.mailparse import KINDS, same_company
+    from core.notion import NotionError
+    app = next((a for a in apps if same_company(a["company"], event["company"])), None)
+    stage = event["stage"]
+    note = f"📧 {mail_date[:10]} {KINDS[event['kind']]} 메일 (작심삼백일 자동 기록)"
+
+    if app is None:
+        props = _props(event["company"], event["role"], stage if stage in STAGES else "서류", True)
+        page = notion.create_page(database_id, props)
+        if stage not in STAGES:  # 불합격처럼 단계가 없는 메일로 처음 알게 된 경우
+            notion.append_text(page["id"], note)
+        apps.append(parse_page(page))
+        return {"action": "created", "company": event["company"], "stage": stage}
+
+    rank = {s: i for i, s in enumerate(STAGES)}
+    if stage in rank and rank[stage] > rank.get(app["stage"], 0):
+        notion.update_page(app["pageId"], _props(stage=stage, submitted=True))
+        app.update(stage=stage, submitted=True)
+        notion.append_text(app["pageId"], note)
+        return {"action": "advanced", "company": app["company"], "stage": stage}
+    if stage == "불합격":
+        try:  # 노션 '상태'에 불합격 옵션이 있으면 바꾸고, 없으면 페이지에 기록만 남긴다
+            notion.update_page(app["pageId"], _props(stage="불합격"))
+            app["stage"] = "불합격"
+        except NotionError as e:
+            if e.code != "validation":
+                raise
+        notion.append_text(app["pageId"], note)
+        return {"action": "noted", "company": app["company"], "stage": stage}
+    if event["kind"] == "applied" and not app["submitted"]:
+        notion.update_page(app["pageId"], _props(submitted=True))
+        app["submitted"] = True
+        return {"action": "advanced", "company": app["company"], "stage": app["stage"]}
+    return {"action": "unchanged", "company": app["company"], "stage": app["stage"]}
+
+
 # ── 브리핑 · /지원 ──
 def briefing(apps: list[dict], day: dt.date) -> list[str]:
     """미션 아래에 붙는 한 줄. 스터디 채널에 보이므로 회사 이름 없이 개수만 (자세히는 /지원)"""

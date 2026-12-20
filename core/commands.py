@@ -38,6 +38,9 @@ def handle_command(name: str, discord_id: str, options: dict | None = None, repo
     if name == "지원":
         return _apply_status(discord_id, repo, notion)
 
+    if name == "메일연결":
+        return _mail_connect(discord_id, repo, base_url)
+
     return f"아직 지원하지 않는 명령이에요: /{name}"
 
 
@@ -118,6 +121,8 @@ def _apply_settings(discord_id: str, options: dict, repo, notion) -> str:
         except NotionError as e:
             if e.code == "not_shared":
                 return ("봇이 그 DB를 볼 수 없어요. 노션 DB 페이지 오른쪽 위 `···` → `연결` → 봇 통합을 추가해 주세요.")
+            if e.code == "forbidden":
+                return "노션 통합에 '콘텐츠 읽기' 권한이 꺼져 있어요. 통합 설정의 기능에서 켜 주세요."
             return f"노션을 읽지 못했어요 ({e.code}). 잠시 후 다시 시도해 주세요."
     if goal is not None:
         goal = max(0, min(5, int(goal)))
@@ -151,6 +156,28 @@ def _apply_status(discord_id: str, repo, notion) -> str:
         return f"노션을 읽지 못했어요 ({e.code}). 잠시 후 다시 시도해 주세요."
     extra = f"\n✅ 오늘 미션 {out['newly']}개를 완료로 바꿨어요." if out["newly"] else ""
     return status_text(out["apps"], today_kst()) + extra
+
+
+def _mail_connect(discord_id: str, repo, base_url: str | None) -> str:
+    import base64
+    import json as _json
+    user_id = repo.find_user_id_by_discord(discord_id)
+    profile = repo.get_profile(user_id) if user_id else None
+    if not profile:
+        return "먼저 `/등록`을 해 주세요."
+    if not profile.get("notionApplyDbId"):
+        return "메일에서 찾은 지원 내역은 노션 지원 현황에 기록돼요. 먼저 `/지원설정 db주소:<노션 DB 링크>`로 연결해 주세요."
+    key, secret = repo.save_mail_link(user_id)
+    endpoint = f"{(base_url or '').rstrip('/')}/mail"
+    code = base64.urlsafe_b64encode(_json.dumps({"u": endpoint, "k": key, "s": secret}).encode()).decode()
+    return (
+        "📧 **지메일 연결 코드** (나만 보여요 · 다시 실행하면 예전 코드는 사용할 수 없어요)\n"
+        f"```\n{code}\n```\n"
+        "1. <https://script.google.com> → **새 프로젝트**\n"
+        "2. 받은 `gmail_to_jaksim.gs` 내용을 붙여 넣고, 맨 위 `CONNECT_CODE` 따옴표 안에 위 코드를 넣기\n"
+        "3. 위쪽 함수 목록에서 **install** 선택 → **실행** → 권한 허용 (확인되지 않은 앱 경고가 나오면 고급 → 이동)\n"
+        "-# 15분마다 채용 관련 메일만 골라 보내고, 봇은 회사·전형 단계만 노션에 기록해요. 메일 본문은 저장하지 않아요."
+    )
 
 
 def _leave(discord_id: str, options: dict, repo) -> str:

@@ -102,3 +102,19 @@ def test_leave_deletes_everything_and_passes_ownership(repo):
     assert repo.get_mission(uid, D) is None and repo.find_github_link("me/algo") is None
     members = repo.list_members(sid)
     assert [m["role"] for m in members] == ["owner"]  # 남은 사람이 스터디장이 된다
+
+
+def test_mail_link_rotation_quota_attr_and_release(repo):
+    register(repo, "1")
+    uid = repo.find_user_id_by_discord("1")
+    k1, s1 = repo.save_mail_link(uid)
+    k2, _ = repo.save_mail_link(uid)  # 다시 만들면 예전 키는 못 쓴다
+    assert repo.find_mail_link(k1) is None and repo.find_mail_link(k2)["userId"] == uid
+    # 메일 분류 한도는 AI 리뷰 한도와 따로 센다
+    assert repo.consume_ai_quota(uid, D, 1) and not repo.consume_ai_quota(uid, D, 1)
+    assert repo.consume_ai_quota(uid, D, 1, attr="mailCalls")
+    assert repo.claim_once("mail#x") and not repo.claim_once("mail#x")
+    repo.release("mail#x")
+    assert repo.claim_once("mail#x")
+    handle_command("탈퇴", "1", {"확인": "탈퇴"}, repo)
+    assert repo.find_mail_link(k2) is None

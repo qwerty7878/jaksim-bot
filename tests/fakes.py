@@ -13,10 +13,13 @@ class TenancyFake:
     def get_study(self, study_id):
         return next((s for s in self.list_studies() if s["studyId"] == study_id), None)
 
-    def consume_ai_quota(self, user_id, day, limit):
+    def consume_ai_quota(self, user_id, day, limit, attr="aiCalls"):
         self._ai = getattr(self, "_ai", 0) + 1
         cap = self.ai_limit_override if self.ai_limit_override is not None else limit
         return self._ai <= cap
+
+    def release(self, key):
+        self.__dict__.setdefault("_claimed", set()).discard(key)
 
     def claim_once(self, key, ttl_days=7):
         seen = self.__dict__.setdefault("_claimed", set())

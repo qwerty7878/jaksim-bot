@@ -37,8 +37,10 @@ class NotionClient:
         except urllib.error.HTTPError as e:
             detail = e.read().decode(errors="replace")[:300]
             print(json.dumps({"level": "warn", "notion": e.code, "path": path, "body": detail}, ensure_ascii=False))
-            raise NotionError({401: "unauthorized", 404: "not_shared", 429: "rate_limited"}.get(e.code, f"http_{e.code}"),
-                              detail)
+            code = {401: "unauthorized", 403: "forbidden", 404: "not_shared", 429: "rate_limited"}.get(e.code, f"http_{e.code}")
+            if e.code == 400 and "validation" in detail:
+                code = "validation"  # 예: 상태 옵션에 없는 값
+            raise NotionError(code, detail)
         except (urllib.error.URLError, TimeoutError) as e:
             raise NotionError("network", repr(e))
 
@@ -50,6 +52,18 @@ class NotionClient:
             if not res.get("has_more"):
                 return out
             body["start_cursor"] = res["next_cursor"]
+
+    # ── 쓰기 (통합에 '콘텐츠 삽입·업데이트' 권한이 있어야 한다) ──
+    def create_page(self, database_id: str, properties: dict) -> dict:
+        return self._req("POST", "/pages", {"parent": {"database_id": database_id}, "properties": properties})
+
+    def update_page(self, page_id: str, properties: dict) -> dict:
+        return self._req("PATCH", f"/pages/{page_id}", {"properties": properties})
+
+    def append_text(self, block_id: str, text: str) -> dict:
+        return self._req("PATCH", f"/blocks/{block_id}/children", {"children": [
+            {"object": "block", "type": "paragraph",
+             "paragraph": {"rich_text": [{"type": "text", "text": {"content": text[:1900]}}]}}]})
 
     def children(self, block_id: str) -> list[dict]:
         out, cursor = [], None

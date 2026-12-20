@@ -268,14 +268,14 @@ class Repo:
             self.table.update_item(Key={"PK": f"STUDY#{study_id}", "SK": "META"}, UpdateExpression="REMOVE webhookUrl")
 
     # ── 사용 한도 · 중복 방지 ──
-    def consume_ai_quota(self, user_id: str, day: dt.date, limit: int) -> bool:
-        """오늘 AI 호출 수를 1 올린다. 한도를 넘으면 올리지 않고 False"""
+    def consume_ai_quota(self, user_id: str, day: dt.date, limit: int, attr: str = "aiCalls") -> bool:
+        """오늘 AI 호출 수를 1 올린다. 한도를 넘으면 올리지 않고 False. attr로 용도별(메일 분류 등) 따로 센다"""
         try:
             self.table.update_item(
                 Key={"PK": f"USER#{user_id}", "SK": f"USAGE#{day.isoformat()}"},
-                UpdateExpression="ADD aiCalls :one SET #t = if_not_exists(#t, :ttl)",
-                ConditionExpression="attribute_not_exists(aiCalls) OR aiCalls < :lim",
-                ExpressionAttributeNames={"#t": "ttl"},
+                UpdateExpression="ADD #c :one SET #t = if_not_exists(#t, :ttl)",
+                ConditionExpression="attribute_not_exists(#c) OR #c < :lim",
+                ExpressionAttributeNames={"#t": "ttl", "#c": attr},
                 ExpressionAttributeValues={":one": 1, ":lim": limit, ":ttl": int(time.time()) + 3 * 86400},
             )
             return True
@@ -295,6 +295,25 @@ class Repo:
                 return False
             raise
 
+    def release(self, key: str) -> None:
+        """claim_once 표시를 지운다 (처리에 실패해서 다음에 다시 시도해야 할 때)"""
+        self.table.delete_item(Key={"PK": f"DEDUP#{key}", "SK": "DEDUP"})
+
+    # ── 메일 연결 (Apps Script) ──
+    def save_mail_link(self, user_id: str) -> tuple[str, str]:
+        """새 연결 키·비밀값을 만들고 예전 것은 지운다. (key, secret) 반환"""
+        old = (self.get_profile(user_id) or {}).get("mailKey")
+        if old:
+            self.table.delete_item(Key={"PK": f"LINK#mail#{old}", "SK": "LINK"})
+        key, secret = secrets.token_urlsafe(9), secrets.token_urlsafe(24)
+        self.table.put_item(Item={"PK": f"LINK#mail#{key}", "SK": "LINK", "userId": user_id, "secret": secret})
+        self.table.update_item(Key={"PK": f"USER#{user_id}", "SK": "PROFILE"},
+                               UpdateExpression="SET mailKey = :k", ExpressionAttributeValues={":k": key})
+        return key, secret
+
+    def find_mail_link(self, key: str) -> dict | None:
+        return self.table.get_item(Key={"PK": f"LINK#mail#{key}", "SK": "LINK"}).get("Item")
+
     # ── 탈퇴 ──
     def delete_user(self, user_id: str, discord_id: str) -> int:
         """사용자의 모든 데이터를 지운다. 스터디장이 나가면 가장 먼저 가입한 사람이 스터디장이 된다.
@@ -309,6 +328,9 @@ class Repo:
                 rest = self.list_members(sid)
                 if rest and not any(m["role"] == "owner" for m in rest):
                     self.set_member_role(sid, rest[0]["userId"], "owner")
+        if profile.get("mailKey"):
+            self.table.delete_item(Key={"PK": f"LINK#mail#{profile['mailKey']}", "SK": "LINK"})
+            deleted += 1
         if profile.get("githubRepo"):
             link = self.find_github_link(profile["githubRepo"])
             if link and link.get("userId") == user_id:
