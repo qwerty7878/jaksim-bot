@@ -32,9 +32,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0 # 전체 기록을 검사한다
-      - uses: gitleaks/gitleaks-action@v2
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: gitleaks (전체 기록)
+        run: |
+          docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.24.3 \
+            git /repo --redact -v --exit-code 1
 
   deploy:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
