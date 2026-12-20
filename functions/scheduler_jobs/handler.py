@@ -1,0 +1,127 @@
+"""정해진 시간에 실행되는 작업 (EventBridge Scheduler가 호출).
+
+event = {"job": "morning"}  -> 모든 사용자의 오늘 미션 생성 + 디스코드 채널에 전송
+         이미 오늘 미션이 있는 사람은 건너뛴다 (하루 한 번).
+event = {"job": "morning", "force": true}  -> 테스트용: 오늘 미션을 새로 뽑아 다시 보낸다
+event = {"job": "evening"}  -> 밤 10시: 오늘 미션이 남은 사람에게만 리마인드
+event = {"job": "judge"}    -> 자정 직후: 어제 미션 성공/실패 판정, 연속 기록 갱신, 결과 요약 1개 전송
+event = {"job": "judge", "date": "2026-12-19"}  -> 테스트용: 그 날짜를 판정
+수동 실행: aws lambda invoke --function-name daily-study-bot-scheduler-jobs \
+           --cli-binary-format raw-in-base64-out --payload '{"job":"morning"}' out.json
+"""
+
+import datetime as dt
+import json
+import os
+
+from channels import discord
+from core.daily import judge as judge_items, next_streak, remind_view, summary_view
+from core.mission import KST, build_mission, mission_view, today_kst
+from core.recommend import load_sql_problems
+from core.solvedac import SolvedAcError
+from core.tenancy import study_groups
+
+
+def todays_interview_questions(day: dt.date) -> list[dict]:
+    """오늘의 면접 질문 (인성 · CS 기본 · CS 심화). CS 심화는 노션 설정이 있을 때만"""
+    from core import interview
+    notion_qs = None
+    db = os.environ.get("NOTION_CS_DB_ID")
+    if db and os.environ.get("NOTION_TOKEN"):
+        from core.notion import NotionClient, NotionError
+        try:
+            notion_qs = interview.load_notion_questions(NotionClient(), db)
+        except NotionError as e:
+            print(json.dumps({"level": "error", "notion": e.code}))
+    return interview.todays_questions(day, notion_qs)
+
+
+def morning(repo, client, webhook_url: str, force: bool = False, send=discord.post, interview_questions="auto") -> dict:
+    day = today_kst()
+    sql_problems = load_sql_problems()
+    if interview_questions == "auto":
+        interview_questions = todays_interview_questions(day)
+    sent, skipped, failed = 0, 0, []
+
+    for group in study_groups(repo, webhook_url):
+      for profile in group["profiles"]:
+        user_id = profile["userId"]
+        try:
+            if not force and repo.get_mission(user_id, day):
+                skipped += 1
+                continue
+            items = build_mission(client, profile, day, sql_problems, interview_questions)
+            repo.save_mission(user_id, day, items)
+            view = mission_view(profile["discordId"], day, items, int(profile.get("baseLevel") or 0) or None,
+                                streak=int(profile.get("streak") or 0))
+            message_id = send(group["webhook"], discord.mission_message(view))
+            repo.set_mission_message(user_id, day, message_id)  # 푼 문제가 생기면 이 메시지를 고친다
+            sent += 1
+        except (SolvedAcError, OSError) as e:
+            # 한 사람이 실패해도 나머지는 계속 보낸다
+            print(json.dumps({"level": "error", "user": user_id, "error": repr(e)}))
+            failed.append(user_id)
+
+    result = {"job": "morning", "date": day.isoformat(), "sent": sent, "skipped": skipped, "failed": failed}
+    print(json.dumps(result))
+    return result
+
+
+def evening(repo, webhook_url: str, now: dt.datetime | None = None, send=discord.post) -> dict:
+    now = (now or dt.datetime.now(KST)).astimezone(KST)
+    day = now.date()
+    hours_left = max(1, 24 - now.hour)
+    sent = 0
+    for group in study_groups(repo, webhook_url):
+        for profile in group["profiles"]:
+            mission = repo.get_mission(profile["userId"], day)
+            view = remind_view(profile["discordId"], (mission or {}).get("items") or [], hours_left)
+            if view:
+                send(group["webhook"], discord.remind_message(view))
+                sent += 1
+    result = {"job": "evening", "date": day.isoformat(), "sent": sent}
+    print(json.dumps(result))
+    return result
+
+
+def judge(repo, webhook_url: str, day: dt.date | None = None, send=discord.post) -> dict:
+    day = day or (today_kst() - dt.timedelta(days=1))  # 00:05에 돌면 '어제'를 판정
+    judged, success = 0, 0
+    for group in study_groups(repo, webhook_url):  # 결과 요약은 스터디마다 따로 (다른 스터디 결과는 안 보이게)
+        rows = []
+        for profile in group["profiles"]:
+            mission = repo.get_mission(profile["userId"], day)
+            if not mission:
+                continue
+            result, done, total = judge_items(mission.get("items") or [])
+            if result == "skip":
+                continue
+            streak, best = next_streak(profile, day, result)
+            repo.set_mission_result(profile["userId"], day, result, done, total)
+            repo.set_streak(profile["userId"], streak, best, day)
+            rows.append({"discordId": profile["discordId"], "result": result, "done": done, "total": total,
+                         "streak": streak})
+        if rows:
+            send(group["webhook"], discord.summary_message(summary_view(day, rows)))
+        judged += len(rows)
+        success += sum(1 for r in rows if r["result"] == "success")
+    result = {"job": "judge", "date": day.isoformat(), "judged": judged, "success": success}
+    print(json.dumps(result))
+    return result
+
+
+def handler(event, context):
+    event = event or {}
+    job = event.get("job")
+    if job == "morning":
+        from core.repo import Repo
+        from core.solvedac import SolvedAcClient
+        return morning(Repo(), SolvedAcClient(), os.environ["DISCORD_WEBHOOK_URL"], bool(event.get("force")))
+    if job in ("evening", "judge"):
+        from core.repo import Repo
+        url = os.environ["DISCORD_WEBHOOK_URL"]
+        if job == "evening":
+            return evening(Repo(), url)
+        day = dt.date.fromisoformat(event["date"]) if event.get("date") else None
+        return judge(Repo(), url, day)
+    raise ValueError(f"unknown job: {job}")
