@@ -1,0 +1,159 @@
+"""디스코드 전용 출력 (메시지 모양 + 웹훅 전송/수정). core에는 디스코드 코드를 두지 않는다."""
+
+import json
+import urllib.request
+import uuid
+
+UA = "DiscordBot (daily-study-bot, 0.2)"
+
+
+def mission_message(view: dict) -> dict:
+    """채널 무관 미션 카드 -> 디스코드 일반 메시지 (큰 제목 + 진행 바 + 체크리스트)"""
+    lines = [
+        f"## {view['title']}",
+        f"<@{view['mention']}>  `{view['progress_bar']}` **{view['done']}/{view['total']}** · ⏰ {view['time_left']}"
+        + (f" · 🔥 {view['streak']}일 연속 중" if view.get("streak", 0) >= 1 else ""),
+        "",
+    ]
+    if view["empty"]:
+        lines.append(view["empty"])
+    for r in view["rows"]:
+        if r["done"]:
+            lines.append(f"✅ ~~{r['text']} · {r['meta']}~~")
+        elif r.get("url"):
+            # <> 로 감싸 링크 미리보기 박스가 안 붙게
+            lines.append(f"⬜ **[{r['text']}](<{r['url']}>)** · {r['meta']}")
+        else:
+            lines.append(f"⬜ **{r['text']}** · {r['meta']}")
+    lines.append(f"-# {view['footer']}")
+    return {
+        "content": "\n".join(lines),
+        "allowed_mentions": {"users": [view["mention"]]},  # 등록한 사용자만 멘션
+    }
+
+
+def remind_message(view: dict) -> dict:
+    """밤 리마인드 (A안: 짧은 알림). 남은 문제만 링크로"""
+    lines = [f"⏰ <@{view['mention']}> 오늘 미션 **{view['left']}개**가 남았어요 · 마감까지 {view['hours_left']}시간"]
+    lines += [f"⬜ [{r['text']}](<{r['url']}>) · {r['meta']}" if r.get("url") else f"⬜ {r['text']} · {r['meta']}"
+              for r in view["rows"]]
+    return {"content": "\n".join(lines), "allowed_mentions": {"users": [view["mention"]]}}
+
+
+def summary_message(view: dict) -> dict:
+    """자정 판정 결과 (한 메시지에 전원). 멘션 핑 없이 이름만 보이게"""
+    lines = [f"## {view['title']}", f"성공 **{view['success']}/{view['total']}**명", ""]
+    for r in view["rows"]:
+        if r["result"] == "success":
+            streak = f" · 🔥 {r['streak']}일 연속" if r["streak"] >= 2 else ""
+            lines.append(f"✅ <@{r['discordId']}> {r['done']}/{r['total']}{streak}")
+        else:
+            lines.append(f"❌ <@{r['discordId']}> {r['done']}/{r['total']}")
+    lines.append("-# 오늘 미션은 아침 8시에 와요")
+    return {"content": "\n".join(lines), "allowed_mentions": {"users": []}}
+
+
+def grade_message(view: dict) -> str:
+    """면접 답변 채점 결과 (본인에게만 보이는 답장)"""
+    if view.get("note"):
+        return f"⚠️ {view['note']}"
+    mark = "✅ **통과!** 오늘 미션에 체크했어요" if view["passed"] else "🔁 **아쉬워요.** 보완해서 `/면접답변`으로 다시 제출해 주세요"
+    lines = [f"{view['label']} · **{view['question']}**", f"## {view['score']}점", mark, ""]
+    if view.get("good"):
+        lines.append(f"👍 {view['good']}")
+    lines += [f"➕ {m}" for m in view.get("missing", [])]
+    if view.get("model_answer"):
+        lines += ["", f"📝 **답변 예시**\n{view['model_answer']}"]
+    if view.get("followup"):
+        lines += ["", f"🎤 **꼬리 질문**: {view['followup']}"]
+    return "\n".join(lines)[:1990]
+
+
+def interview_modal(track: str, label: str, question: str | None) -> dict:
+    """답변 입력 창. 질문을 알면 입력 칸 제목(45자)과 안내(100자)에 보여 준다"""
+    title = f"{label} 답변"[:45]
+    field_label = (question or "오늘의 질문은 미션 메시지에 있어요")
+    if len(field_label) > 45:
+        field_label = field_label[:44] + "…"
+    hint = (question[:97] + "…") if question and len(question) > 100 else (question or "")
+    return {
+        "type": 9,  # MODAL
+        "data": {
+            "custom_id": f"interview:{track}",
+            "title": title,
+            "components": [{"type": 1, "components": [{
+                "type": 4, "custom_id": "answer", "style": 2,  # 여러 줄 입력
+                "label": field_label,
+                "placeholder": hint or "면접에서 말하듯이: 결론 → 이유 → 예시",
+                "min_length": 30, "max_length": 2000, "required": True,
+            }]}],
+        },
+    }
+
+
+def alert_message(discord_id: str, text: str) -> dict:
+    """짧은 알림 (A안: 한 줄 알림)"""
+    return {"content": text.replace("{mention}", f"<@{discord_id}>"), "allowed_mentions": {"users": [discord_id]}}
+
+
+def review_message(view: dict) -> dict:
+    """코드 리뷰 (A안 알림 모양). 풀이 힌트는 스포일러, 개선 코드는 스포일러 첨부 파일.
+    반환: 디스코드 payload. 첨부 파일이 있으면 "_file" 키에 담아 둔다 (post 가 떼어 내 보낸다)"""
+    if view["note"]:
+        return {"content": f"{view['title']} · <@{view['mention']}>\n-# {view['note']}",
+                "allowed_mentions": {"users": []}}
+    from core.review import score_emoji
+    head = f"{view['title']} · <@{view['mention']}> — {score_emoji(view['score'])} **{view['score']}점**"
+    body = "\n".join(view["lines"])
+    tail = "-# 👆 위 회색 칸을 누르면 리뷰가 보여요 (풀이 힌트라 가려 뒀어요)"
+    if view["file"]:
+        tail += " · 개선 코드는 첨부 파일을 누르세요"
+    content = f"{head}\n-# {view['breakdown']}\n||{body}||\n{tail}"
+    payload = {"content": content[:1990], "allowed_mentions": {"users": []}}  # 리뷰는 멘션 핑 없이
+    if view["file"]:
+        payload["_file"] = view["file"]
+    return payload
+
+
+def _send(url: str, method: str, payload: dict) -> dict | None:
+    req = urllib.request.Request(
+        url, data=json.dumps(payload, ensure_ascii=False).encode(), method=method,
+        headers={"Content-Type": "application/json", "User-Agent": UA},
+    )
+    with urllib.request.urlopen(req, timeout=10) as res:
+        body = res.read()
+    return json.loads(body) if body else None
+
+
+def _send_with_file(url: str, payload: dict, file: dict) -> dict:
+    """multipart/form-data 로 메시지 + 파일 1개 전송"""
+    boundary = "----dsb" + uuid.uuid4().hex
+    parts = [
+        f"--{boundary}\r\nContent-Disposition: form-data; name=\"payload_json\"\r\n"
+        f"Content-Type: application/json\r\n\r\n".encode()
+        + json.dumps({**payload, "attachments": [{"id": 0, "filename": file["name"]}]}, ensure_ascii=False).encode()
+        + b"\r\n",
+        f"--{boundary}\r\nContent-Disposition: form-data; name=\"files[0]\"; filename=\"{file['name']}\"\r\n"
+        f"Content-Type: text/plain; charset=utf-8\r\n\r\n".encode()
+        + file["content"].encode() + b"\r\n",
+        f"--{boundary}--\r\n".encode(),
+    ]
+    req = urllib.request.Request(
+        url, data=b"".join(parts), method="POST",
+        headers={"Content-Type": f"multipart/form-data; boundary={boundary}", "User-Agent": UA},
+    )
+    with urllib.request.urlopen(req, timeout=15) as res:
+        return json.loads(res.read())
+
+
+def post(webhook_url: str, payload: dict) -> str:
+    """채널에 보내고 메시지 ID를 돌려준다 (나중에 같은 메시지를 고치기 위해)"""
+    payload = dict(payload)
+    file = payload.pop("_file", None)
+    if file:
+        return _send_with_file(f"{webhook_url}?wait=true", payload, file)["id"]
+    return _send(f"{webhook_url}?wait=true", "POST", payload)["id"]
+
+
+def edit(webhook_url: str, message_id: str, payload: dict) -> None:
+    _send(f"{webhook_url}/messages/{message_id}", "PATCH", payload)
