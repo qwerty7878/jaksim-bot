@@ -154,3 +154,31 @@ def test_mail_job_dedups_and_respects_quota():
     tg.handler_module.run_mail_job({"user_id": "u1", "messages": [{"id": "m2"}]}, repo=repo2, notion=n, ask=ask,
                                    rerender=lambda d: None)
     assert len(calls) == 1 and "mail#u1#m2" not in repo2.__dict__.get("_claimed", set())  # 한도면 다음에 다시
+
+
+
+def test_mail_job_retries_once_then_defers_and_refunds_quota():
+    from core.review import ReviewError
+    repo, n = Repo(), WNotion(PAGES)
+    calls, slept = [], []
+
+    def busy(prompt, spec):
+        calls.append(1)
+        raise ReviewError("rate_limited")
+    msgs = [{"id": f"m{i}", "subject": "지원", "body": "", "date": "2026-12-21"} for i in range(5)]
+    tg.handler_module.run_mail_job({"user_id": "u1", "messages": msgs}, repo=repo, notion=n, ask=busy,
+                                   rerender=lambda d: None, sleep=slept.append)
+    assert len(calls) == 4 and slept == [15, 15]  # 2통 x (1번 + 재시도 1번) 후 나머지는 미룸
+    assert repo.__dict__.get("_ai", 0) == 0  # 실패한 시도는 한도에서 빠진다
+    assert not repo.__dict__.get("_claimed")  # 다음 전송 때 다시 처리
+
+    flaky = iter([ReviewError("rate_limited"), {"kind": "applied", "company": "당근", "role": "", "confidence": 90, "reason": ""}])
+
+    def once_busy(prompt, spec):
+        r = next(flaky)
+        if isinstance(r, Exception):
+            raise r
+        return r
+    out = tg.handler_module.run_mail_job({"user_id": "u1", "messages": msgs[:1]}, repo=Repo(), notion=WNotion(PAGES),
+                                         ask=once_busy, rerender=lambda d: None, sleep=lambda s: None)
+    assert out["actions"][0]["action"] == "created"

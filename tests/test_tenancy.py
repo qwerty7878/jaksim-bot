@@ -159,3 +159,12 @@ def test_hub_repo_flow(repo):
     repo.save_job_question("marketing", D + dt.timedelta(days=1), {"title": "Q2", "key": ["b"]})
     assert repo.get_job_question("marketing", D)["title"] == "Q1"
     assert repo.recent_job_questions("marketing") == ["Q1", "Q2"]
+
+
+
+def test_refund_ai_quota(repo):
+    assert repo.consume_ai_quota("u", D, 1, attr="mailCalls")
+    assert not repo.consume_ai_quota("u", D, 1, attr="mailCalls")
+    repo.refund_ai_quota("u", D, attr="mailCalls")
+    assert repo.consume_ai_quota("u", D, 1, attr="mailCalls")
+    repo.refund_ai_quota("x", D)  # 기록이 없어도 오류 없이 넘어간다

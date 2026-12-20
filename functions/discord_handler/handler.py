@@ -473,7 +473,10 @@ def mail_push(headers: dict, body: str, repo, enqueue) -> tuple[int, dict]:
     return 202, {"ok": True, "accepted": len(msgs)}
 
 
-def run_mail_job(job: dict, repo=None, notion=None, ask=None, rerender=None) -> dict:
+RETRY_WAIT_SECONDS = 15
+
+
+def run_mail_job(job: dict, repo=None, notion=None, ask=None, rerender=None, sleep=None) -> dict:
     """채용 메일 분류 -> 노션 반영 -> 오늘 미션 다시 계산"""
     import datetime as dt
     from core import applications, mailparse, review
@@ -484,6 +487,8 @@ def run_mail_job(job: dict, repo=None, notion=None, ask=None, rerender=None) -> 
     repo = repo or deps["repo"]
     notion = notion if notion is not None else deps.get("notion")
     ask = ask or review.ask_ai
+    import time
+    sleep = sleep or time.sleep
     uid, day = job["user_id"], today_kst()
     profile = repo.get_profile(uid) or {}
     db = profile.get("notionApplyDbId")
@@ -492,6 +497,7 @@ def run_mail_job(job: dict, repo=None, notion=None, ask=None, rerender=None) -> 
 
     apps = applications.load_applications(notion, db)
     actions = []
+    busy_streak = 0
     for m in job["messages"]:
         key = f"mail#{uid}#{m['id']}"
         if not repo.claim_once(key, ttl_days=30):
@@ -500,14 +506,26 @@ def run_mail_job(job: dict, repo=None, notion=None, ask=None, rerender=None) -> 
             repo.release(key)
             break
         try:
-            event = mailparse.classify(ask, m)
+            try:
+                event = mailparse.classify(ask, m)
+            except review.ReviewError as e:
+                if e.code not in ("rate_limited", "busy", "timeout"):
+                    raise
+                sleep(RETRY_WAIT_SECONDS)  # AI가 바쁘면 잠깐 쉬고 한 번 더
+                event = mailparse.classify(ask, m)
+            busy_streak = 0
             if event:
                 action = applications.apply_mail_event(notion, db, apps, event, m.get("date") or day.isoformat())
                 action["kind"] = event["kind"]
                 actions.append(action)
         except (review.ReviewError, NotionError) as e:
             repo.release(key)  # 다음 전송 때 다시 시도
+            repo.refund_ai_quota(uid, day, attr="mailCalls")  # 실패한 시도는 하루 한도에서 빼 준다
             print(json.dumps({"level": "error", "mail_job": getattr(e, "code", repr(e))}))
+            if getattr(e, "code", "") in ("rate_limited", "busy", "timeout"):
+                busy_streak += 1
+                if busy_streak >= 2:  # 계속 막히면 나머지는 다음 전송으로 미룬다 (AI에 요청을 몰지 않게)
+                    break
     changed = [a for a in actions if a["action"] != "unchanged"]
     if any(a.get("kind") == "applied" and a["action"] != "unchanged" for a in actions):
         _auto_apply_proof(repo, profile, day)

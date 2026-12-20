@@ -290,6 +290,17 @@ class Repo:
                 return False
             raise
 
+    def refund_ai_quota(self, user_id: str, day: dt.date, attr: str = "aiCalls") -> None:
+        """AI 호출이 실패했을 때 한도에서 1을 돌려준다 (실패한 시도로 하루 한도가 줄지 않게)"""
+        try:
+            self.table.update_item(Key={"PK": f"USER#{user_id}", "SK": f"USAGE#{day.isoformat()}"},
+                                   UpdateExpression="ADD #c :minus", ConditionExpression="#c > :zero",
+                                   ExpressionAttributeNames={"#c": attr},
+                                   ExpressionAttributeValues={":minus": -1, ":zero": 0})
+        except ClientError as e:
+            if not _conditional_failed(e):
+                raise
+
     def claim_once(self, key: str, ttl_days: int = 7) -> bool:
         """처음 부르면 True, 같은 키로 다시 부르면 False (재시도·중복 전달 방지)"""
         try:

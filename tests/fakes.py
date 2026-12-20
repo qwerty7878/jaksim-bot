@@ -32,6 +32,9 @@ class TenancyFake:
     def get_guild_config(self, guild_id):
         return None
 
+    def refund_ai_quota(self, user_id, day, attr="aiCalls"):
+        self.__dict__["_ai"] = max(0, self.__dict__.get("_ai", 0) - 1)
+
     def release(self, key):
         self.__dict__.setdefault("_claimed", set()).discard(key)
 
