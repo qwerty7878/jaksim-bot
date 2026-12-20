@@ -125,6 +125,10 @@ class BotClient:
     def edit_message(self, channel_id: str, message_id: str, payload: dict) -> dict:
         return self._req("PATCH", f"/channels/{channel_id}/messages/{message_id}", payload)
 
+    def dm_channel(self, user_id: str) -> str:
+        """그 사용자와의 DM 채널 ID (이미 있으면 같은 채널을 돌려준다)"""
+        return self._req("POST", "/users/@me/channels", {"recipient_id": user_id})["id"]
+
     def pin(self, channel_id: str, message_id: str) -> None:
         self._req("PUT", f"/channels/{channel_id}/pins/{message_id}")
 
