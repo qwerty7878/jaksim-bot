@@ -34,6 +34,13 @@ resource "aws_lambda_function" "scheduler_jobs" {
       SOLVEDAC_CLIENT_SECRET = var.solvedac_client_secret
       NOTION_TOKEN           = var.notion_token
       NOTION_CS_DB_ID        = var.notion_cs_db_id
+      OPENAI_API_KEY         = var.openai_api_key # 직무 면접 질문 생성
+      OPENAI_MODEL           = var.openai_model
+      GEMINI_API_KEY         = var.gemini_api_key
+      GEMINI_MODEL           = var.gemini_model
+      AI_PROVIDERS           = var.ai_providers
+      DISCORD_APP_ID         = var.discord_app_id
+      DISCORD_BOT_TOKEN_PARAM = var.discord_bot_token_param
     }
   }
 
@@ -121,5 +128,22 @@ resource "aws_scheduler_schedule" "judge" {
     arn      = aws_lambda_function.scheduler_jobs.arn
     role_arn = aws_iam_role.scheduler.arn
     input    = jsonencode({ job = "judge" })
+  }
+}
+
+# ── 매주 월요일 09:07: 비활동 스터디 경고·정리 ──
+resource "aws_scheduler_schedule" "weekly" {
+  name                         = "${var.project}-weekly"
+  schedule_expression          = "cron(7 9 ? * MON *)"
+  schedule_expression_timezone = "Asia/Seoul"
+
+  flexible_time_window {
+    mode = "OFF"
+  }
+
+  target {
+    arn      = aws_lambda_function.scheduler_jobs.arn
+    role_arn = aws_iam_role.scheduler.arn
+    input    = jsonencode({ job = "weekly" })
   }
 }

@@ -82,3 +82,15 @@ variable "notion_cs_db_id" {
   type        = string
   default     = "430df3e0b445815aa7e3f7c1590d0e71"
 }
+
+variable "discord_app_id" {
+  description = "디스코드 Developer Portal > General Information > Application ID (봇 사용자 ID와 같다. 비밀값 아님)"
+  type        = string
+  default     = ""
+}
+
+variable "discord_bot_token_param" {
+  description = "봇 토큰을 넣어 둔 SSM 파라미터 이름 (SecureString). 값은 Terraform이 다루지 않는다"
+  type        = string
+  default     = "/daily-study-bot/discord-bot-token"
+}

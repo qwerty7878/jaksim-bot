@@ -81,6 +81,32 @@ resource "aws_iam_role_policy" "lambda_self_invoke" {
   })
 }
 
+# 봇 토큰은 Terraform이 아니라 SSM Parameter Store(SecureString)에 둔다 -> tfstate에 남지 않는다.
+#   aws ssm put-parameter --name /daily-study-bot/discord-bot-token --type SecureString --value "$TOKEN"
+# Lambda는 이 파라미터 하나만 읽을 수 있다.
+data "aws_caller_identity" "me" {}
+
+resource "aws_iam_role_policy" "lambda_bot_token" {
+  name = "read-discord-bot-token"
+  role = aws_iam_role.lambda.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect   = "Allow"
+        Action   = "ssm:GetParameter"
+        Resource = "arn:aws:ssm:${var.region}:${data.aws_caller_identity.me.account_id}:parameter${var.discord_bot_token_param}"
+      },
+      {
+        Effect    = "Allow"
+        Action    = "kms:Decrypt"
+        Resource  = "*"
+        Condition = { StringEquals = { "kms:ViaService" = "ssm.${var.region}.amazonaws.com" } }
+      },
+    ]
+  })
+}
+
 # ── 로그: 기본값(영구 보관) 대신 14일만 보관 ──
 resource "aws_cloudwatch_log_group" "discord_handler" {
   name              = "/aws/lambda/${local.handler_name}"
@@ -119,6 +145,8 @@ resource "aws_lambda_function" "discord_handler" {
       AI_PROVIDERS           = var.ai_providers
       NOTION_TOKEN           = var.notion_token
       NOTION_CS_DB_ID        = var.notion_cs_db_id
+      DISCORD_APP_ID         = var.discord_app_id
+      DISCORD_BOT_TOKEN_PARAM = var.discord_bot_token_param
     }
   }
 
