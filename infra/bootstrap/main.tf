@@ -1,7 +1,7 @@
 # 한 번만 실행하는 기반 리소스. 본 인프라(infra/)보다 먼저 만든다.
 #  1) Terraform state를 보관할 S3 버킷
 #  2) GitHub Actions가 장기 액세스 키 없이 AWS에 들어오기 위한 OIDC 연결과 배포 역할
-# 이 폴더의 state는 비밀값이 없어 로컬에 둔다 (terraform.tfstate는 .gitignore).
+# 이 폴더의 state는 위 1)의 버킷에 key daily-study-bot/bootstrap.tfstate 로 둔다 (init 방법은 backend 블록 주석).
 
 terraform {
   required_version = ">= 1.10"
@@ -11,6 +11,9 @@ terraform {
       version = "~> 5.0"
     }
   }
+
+  # terraform init -backend-config="bucket=daily-study-bot-tfstate-<계정ID>" -backend-config="key=daily-study-bot/bootstrap.tfstate" -backend-config="region=ap-northeast-2" -backend-config="encrypt=true" -backend-config="use_lockfile=true"
+  backend "s3" {}
 }
 
 provider "aws" {
