@@ -213,6 +213,14 @@ def _send_with_file(url: str, payload: dict, file: dict) -> dict:
         return json.loads(res.read())
 
 
+def _split_thread(target: str) -> tuple[str, str]:
+    """'<웹후크>#thread=<스레드 ID>' (내 미션방) -> (웹후크, '&thread_id=..') . 스레드가 아니면 (그대로, '')"""
+    if "#thread=" in target:
+        base, tid = target.split("#thread=", 1)
+        return base, f"&thread_id={tid}"
+    return target, ""
+
+
 def _components_for(webhook_url: str, payload: dict) -> tuple[dict, str]:
     """버튼은 봇이 만든 웹후크(스터디 채널)에서만 동작하고 with_components=true 가 있어야 한다.
     사람이 만든 기본 웹후크(DISCORD_WEBHOOK_URL)에는 버튼을 빼고 보낸다 (그땐 /면접답변을 쓴다)"""
@@ -242,10 +250,11 @@ def post(webhook_url: str, payload: dict) -> str:
     file = payload.pop("_file", None)
     if webhook_url.startswith("dm:"):
         return _dm_post(webhook_url, payload, file)
+    webhook_url, tq = _split_thread(webhook_url)
     if file:
-        return _send_with_file(f"{webhook_url}?wait=true", payload, file)["id"]
+        return _send_with_file(f"{webhook_url}?wait=true{tq}", payload, file)["id"]
     payload, q = _components_for(webhook_url, payload)
-    return _send(f"{webhook_url}?wait=true{q}", "POST", payload)["id"]
+    return _send(f"{webhook_url}?wait=true{tq}{q}", "POST", payload)["id"]
 
 
 def edit(webhook_url: str, message_id: str, payload: dict) -> None:
@@ -254,8 +263,9 @@ def edit(webhook_url: str, message_id: str, payload: dict) -> None:
         bot = BotClient()
         bot.edit_message(bot.dm_channel(webhook_url[3:]), message_id, payload)
         return
+    webhook_url, tq = _split_thread(webhook_url)
     payload, q = _components_for(webhook_url, payload)
-    _send(f"{webhook_url}/messages/{message_id}" + (f"?{q[1:]}" if q else ""), "PATCH", payload)
+    _send(f"{webhook_url}/messages/{message_id}" + (f"?{(tq + q)[1:]}" if tq + q else ""), "PATCH", payload)
 
 
 def settings_message(view: dict) -> dict:
@@ -269,7 +279,8 @@ def settings_message(view: dict) -> dict:
              "**공부** · " + " · ".join(label(k) for k in COUNT_LIMITS),
              "**습관** · " + (" · ".join(f"{HABITS[h]['emoji']} {HABITS[h]['label']}" for h in view["habits"]) or "없음")
              + f" · 기상 {view['wakeTime']}",
-             "**받는 곳** · " + ("📩 DM (혼자 하기)" if view.get("solo") else "스터디 채널"),
+             "**받는 곳** · " + ("📩 DM" if view.get("solo") else "🗂️ 내 미션방 (스터디 참여 중이면 스터디 채널)"
+                                 if view.get("room") else "스터디 채널"),
              "-# 바꾼 설정은 다음 날 아침 미션부터 적용돼요. 켜 둔 항목은 모두 자정 판정에 들어가요."]
     rows = [
         {"type": 1, "components": [{"type": 3, "custom_id": "set:algo", "placeholder": "알고리즘 문제 수",
@@ -285,7 +296,7 @@ def settings_message(view: dict) -> dict:
         {"type": 1, "components": [
             {"type": 2, "style": 1, "custom_id": "set:more", "label": "면접 개수 · 기상 시각", "emoji": {"name": "🎤"}},
             {"type": 2, "style": 3 if view.get("solo") else 2, "custom_id": "set:solo",
-             "label": "혼자 하기: 켜짐" if view.get("solo") else "혼자 하기: 꺼짐", "emoji": {"name": "📩"}},
+             "label": "DM으로 받기: 켜짐" if view.get("solo") else "DM으로 받기: 꺼짐", "emoji": {"name": "📩"}},
             {"type": 2, "style": 2, "custom_id": "set:refresh", "label": "새로고침", "emoji": {"name": "🔄"}},
         ]},
     ]

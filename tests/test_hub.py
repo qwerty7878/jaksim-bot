@@ -23,18 +23,89 @@ def setup():
     return repo, bot, cfg, created
 
 
-def test_setup_creates_channels_tags_and_is_idempotent():
-    repo, bot, cfg, created = setup()
-    assert created and len(bot.of("create_channel")) == 4 and bot.of("pin")
-    forum = [c[1] for c in bot.of("create_channel") if c[1]["name"] == "📋-스터디-모집"][0]
+def test_setup_creates_layered_layout_and_is_idempotent():
+    repo, bot, cfg, added = setup()
+    names = [c[1]["name"] for c in bot.of("create_channel")]
+    assert names == ["📌 안내", "📢-공지", "📜-규칙", "🚀-시작하기", "💬 커뮤니티", "💬-자유수다", "🙋-질문답변",
+                     "📰-취업정보", "🎉-합격후기", "🏆-랭킹", "🧭 직군 라운지", "💻-개발-라운지", "📚 스터디",
+                     "📋-스터디-모집", "✅-인증", "🗂️ 내 공간", "🗂️-내-미션"]
+    assert [r[1]["name"] for r in bot.of("create_role")][0] == "작심러" and len(bot.of("create_role")) == 6
+    by = {c[1]["name"]: c[1] for c in bot.of("create_channel")}
+    member, dev = cfg["roles"]["member"], cfg["roles"]["family:dev"]
+
+    def rule(ch, rid):
+        return next((o for o in by[ch]["overwrites"] if o["id"] == rid), None)
+    from channels.discord_bot import SEND_MESSAGES, VIEW_CHANNEL
+    assert int(rule("🚀-시작하기", G)["allow"]) & VIEW_CHANNEL                  # 모두 봄
+    assert int(rule("💬-자유수다", G)["deny"]) & VIEW_CHANNEL                    # 방문자는 못 봄
+    assert int(rule("💬-자유수다", member)["allow"]) & SEND_MESSAGES              # @작심러는 대화
+    assert rule("💻-개발-라운지", member) is None and int(rule("💻-개발-라운지", dev)["allow"]) & VIEW_CHANNEL
+    assert int(rule("📋-스터디-모집", member)["deny"]) & SEND_MESSAGES           # 모집글은 봇만
+    assert int(rule("🗂️-내-미션", member)["deny"]) & SEND_MESSAGES
+    forum = by["📋-스터디-모집"]
     assert len(forum["available_tags"]) <= 20  # 디스코드 포럼 태그 한도
-    assert cfg["recruitTags"]["family:dev"] and cfg["recruitTags"]["kind:interview"] and cfg["verifyTags"]["apply"]
     assert all(cfg["recruitTags"].values()) and all(cfg["verifyTags"].values())
-    hub_msg = bot.of("send")[0][2]
+    assert cfg["lounges"]["dev"] and cfg["loungeTags"]["dev"]["기술블로그"] and cfg["myWebhook"]
+    hub_msg = [c for c in bot.of("send") if c[1] == cfg["startChannelId"]][0][2]
     assert [b["custom_id"] for b in hub_msg["components"][0]["components"]] == \
         ["hub:start", "hub:find", "hub:create", "hub:verify"]
     _, again = hub.setup_hub(bot, repo, G, BOT_ID)
-    assert not again and len(bot.of("create_channel")) == 4
+    assert again == [] and len(bot.of("create_channel")) == 17
+
+
+def test_old_layout_is_upgraded_in_place():
+    repo, bot = HubRepoFake(), FakeBot()
+    repo.cfg[G] = {"categoryId": "OLDCAT", "startChannelId": "START", "recruitForumId": "REC", "verifyForumId": "VER",
+                   "recruitTags": {"family:dev": "t"}, "verifyTags": {"wake": "t"}, "familyCategories": {}}
+    cfg, added = hub.setup_hub(bot, repo, G, BOT_ID)
+    edits = {c[1]: c[2] for c in bot.of("edit_channel")}
+    assert edits["START"]["parent_id"] == cfg["infoCategoryId"] and edits["OLDCAT"]["name"] == "📚 스터디"
+    assert "REC" in edits and "VER" in edits
+    assert "📋-스터디-모집" not in [c[1]["name"] for c in bot.of("create_channel")]  # 기존 포럼은 그대로 쓴다
+    assert cfg["startChannelId"] == "START" and cfg["layout"] == 2
+
+
+def test_welcome_member_gives_roles_and_private_room():
+    repo, bot, cfg, _ = setup()
+    uid = repo.ensure_user("d1")
+    repo.set_job(uid, "backend")
+    out = hub.welcome_member(bot, repo, cfg, G, "d1", "현준")
+    assert out == {"ok": True, "room": out["room"], "new_room": True}
+    assert ("add_role", "d1", cfg["roles"]["member"]) in bot.calls
+    assert ("add_role", "d1", cfg["roles"]["family:dev"]) in bot.calls
+    t = bot.of("thread")[0][1]
+    assert t["parent_id"] == cfg["myChannelId"] and t["name"] == "🗂️ 현준의 미션방"
+    assert ("thread_member", t["id"], "d1") in bot.calls
+    assert repo.users[uid]["myRoomUrl"] == f"{cfg['myWebhook']}#thread={t['id']}"
+    again = hub.welcome_member(bot, repo, cfg, G, "d1", "현준")
+    assert again["new_room"] is False and len(bot.of("thread")) == 1
+    repo.set_job(uid, "pm")
+    hub.welcome_member(bot, repo, cfg, G, "d1", "현준")
+    assert ("remove_role", "d1", cfg["roles"]["family:dev"]) in bot.calls  # 직군을 바꾸면 예전 직군 역할을 뺀다
+    nojob = repo.ensure_user("d9")
+    assert hub.welcome_member(bot, repo, cfg, G, "d9", "x")["ok"] is False and nojob
+
+
+def test_room_is_personal_target_and_study_wins():
+    from core.tenancy import study_groups, webhook_for
+    repo, bot, cfg, _ = setup()
+    uid = repo.ensure_user("d1")
+    repo.set_job(uid, "backend")
+    repo.set_home_guild(uid, G)
+    hub.welcome_member(bot, repo, cfg, G, "d1", "현준")
+    room = repo.users[uid]["myRoomUrl"]
+    assert [g["webhook"] for g in study_groups(repo, "https://default")] == [room]
+    repo.users[uid]["solo"] = True
+    assert webhook_for(repo, repo.get_profile(uid), "https://default") == "dm:d1"  # DM으로 받기가 우선
+    repo.users[uid]["solo"] = False
+    assert webhook_for(repo, repo.get_profile(uid), "https://default") == room
+
+
+def test_ranking_message():
+    msg = hub.ranking_message([{"discordId": "1", "points": 40, "streak": 3}, {"discordId": "2", "points": 0},
+                               {"discordId": "3", "points": 120, "streak": 9}], "12/21 주간")
+    assert msg["content"].index("<@3>") < msg["content"].index("<@1>") and "<@2>" not in msg["content"]
+    assert hub.ranking_message([], "x") is None
 
 
 def test_recruit_join_until_full_starts_private_channel():

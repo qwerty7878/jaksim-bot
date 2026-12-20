@@ -3,8 +3,9 @@
 채널 웹훅으로는 버튼 달린 메시지, 채널 생성, 포럼 글쓰기를 할 수 없어서 필요하다.
 토큰은 SSM Parameter Store(SecureString)에서 콜드 스타트 때 한 번 읽는다. 테스트는 DISCORD_BOT_TOKEN으로 직접 넣는다.
 
-봇 초대 권한: 채널 관리, 역할 관리, 웹후크 관리, 메시지 보기·보내기·관리, 링크·파일 첨부,
-             메시지 기록 보기, 공개 스레드 만들기, 스레드 관리, 스레드에서 메시지 보내기
+봇 초대 권한: INVITE_PERMISSIONS (채널 관리, 역할 관리, 웹후크 관리, 메시지 보기·보내기·관리, 링크·파일 첨부,
+             메시지 기록 보기, 반응 추가, 공개·비공개 스레드 만들기, 스레드 관리, 스레드에서 메시지 보내기)
+             초대 주소: https://discord.com/oauth2/authorize?client_id=<앱 ID>&scope=bot+applications.commands&permissions=<값>
 """
 
 import json
@@ -25,8 +26,17 @@ READ_HISTORY = 1 << 16
 MANAGE_MESSAGES = 1 << 13
 MANAGE_WEBHOOKS = 1 << 29
 SEND_IN_THREADS = 1 << 38
+ADD_REACTIONS = 1 << 6
+MANAGE_CHANNELS = 1 << 4
+MANAGE_ROLES = 1 << 28
+MANAGE_THREADS = 1 << 34
+CREATE_PUBLIC_THREADS = 1 << 35
+CREATE_PRIVATE_THREADS = 1 << 36
 MEMBER_ALLOW = VIEW_CHANNEL | SEND_MESSAGES | READ_HISTORY | ATTACH_FILES | EMBED_LINKS | SEND_IN_THREADS
-BOT_ALLOW = MEMBER_ALLOW | MANAGE_MESSAGES | MANAGE_WEBHOOKS
+BOT_ALLOW = MEMBER_ALLOW | MANAGE_MESSAGES | MANAGE_WEBHOOKS | MANAGE_THREADS | CREATE_PRIVATE_THREADS | CREATE_PUBLIC_THREADS
+INVITE_PERMISSIONS = (MANAGE_CHANNELS | MANAGE_ROLES | MANAGE_WEBHOOKS | VIEW_CHANNEL | SEND_MESSAGES | MANAGE_MESSAGES
+                      | EMBED_LINKS | ATTACH_FILES | READ_HISTORY | ADD_REACTIONS | MANAGE_THREADS
+                      | CREATE_PUBLIC_THREADS | CREATE_PRIVATE_THREADS | SEND_IN_THREADS)
 ADMINISTRATOR = 1 << 3
 MANAGE_GUILD = 1 << 5
 
@@ -117,6 +127,25 @@ class BotClient:
     def create_webhook(self, channel_id: str, name: str = "작심삼백일") -> str:
         w = self._req("POST", f"/channels/{channel_id}/webhooks", {"name": name})
         return f"https://discord.com/api/webhooks/{w['id']}/{w['token']}"
+
+    # ── 역할 ──
+    def create_role(self, guild_id: str, name: str, color: int = 0) -> dict:
+        return self._req("POST", f"/guilds/{guild_id}/roles", {"name": name, "color": color, "mentionable": False,
+                                                                 "permissions": "0"})
+
+    def add_role(self, guild_id: str, user_id: str, role_id: str) -> None:
+        self._req("PUT", f"/guilds/{guild_id}/members/{user_id}/roles/{role_id}")
+
+    def remove_role(self, guild_id: str, user_id: str, role_id: str) -> None:
+        self._req("DELETE", f"/guilds/{guild_id}/members/{user_id}/roles/{role_id}")
+
+    # ── 비공개 스레드 (내 미션방) ──
+    def create_private_thread(self, channel_id: str, name: str) -> dict:
+        return self._req("POST", f"/channels/{channel_id}/threads",
+                         {"name": name[:100], "type": 12, "invitable": False, "auto_archive_duration": 10080})
+
+    def add_thread_member(self, thread_id: str, user_id: str) -> None:
+        self._req("PUT", f"/channels/{thread_id}/thread-members/{user_id}")
 
     # ── 메시지 ──
     def send(self, channel_id: str, payload: dict) -> dict:

@@ -240,6 +240,21 @@ def weekly(repo, today: dt.date | None = None, bot="auto") -> dict:
         except Exception as e:  # SSM 값이 없거나 권한 문제(AWS 오류)여도 경고·종료 판정은 끝까지 한다
             print(json.dumps({"level": "warn", "weekly_bot": type(e).__name__}))
             bot = None
+    rankings = 0
+    if bot:  # 허브마다 🏆-랭킹에 이번 주 순위
+        from channels.hub import ranking_message
+        profiles = repo.list_profiles()
+        for cfg in getattr(repo, "list_guild_configs", lambda: [])():
+            if not cfg.get("rankingChannelId"):
+                continue
+            msg = ranking_message([p for p in profiles if p.get("homeGuildId") == cfg["guildId"]],
+                                  f"{today.month}/{today.day} 주간")
+            if msg:
+                try:
+                    bot.send(cfg["rankingChannelId"], msg)
+                    rankings += 1
+                except Exception as e:
+                    print(json.dumps({"level": "warn", "ranking": repr(e)}))
     for study in repo.list_studies():
         if study.get("mode") != "hub" or study.get("status") != "active":
             continue
@@ -272,7 +287,7 @@ def weekly(repo, today: dt.date | None = None, bot="auto") -> dict:
                                               "allowed_mentions": {"parse": []}})
                 bot.edit_channel(study["channelId"], name=f"종료-{study.get('name', 'study')}"[:90])
             ended.append(study["studyId"])
-    result = {"job": "weekly", "warned": len(warned), "ended": len(ended)}
+    result = {"job": "weekly", "warned": len(warned), "ended": len(ended), "rankings": rankings}
     print(json.dumps(result))
     return result
 

@@ -14,10 +14,13 @@
   - 자격증 디데이 `certs.py` (`/자격증`): 종목·회차로 공식 일정 자동 입력(`core/certdata.py`, 해마다 갱신) → 접수·시험·발표 디데이를 아침 미션에 알리고, 시험 14일 전부터 자격증 공부 미션(`/인증 종류:자격증`)
   - 기사 스크랩 `scrap.py` (`/스크랩설정`): `/지원설정` 때 같은 노션 페이지에 '📰 기사 스크랩' DB를 봇이 만들고, `/스크랩설정`으로 다시 만들거나 기존 DB를 연결한다. 오늘(KST) 만든 페이지에 기사 링크(링크 속성·본문 링크·북마크) + 링크를 뺀 자기 글 50자 이상이 있으면 밤 리마인드·자정 판정·`/확인` 때 스크랩 습관을 자동 체크 (`verifier: notion_or_proof`, `/인증` 사진도 가능)
   - 면접 답변: 미션 메시지의 면접 [답변하기] 버튼(`custom_id` = `iv:<주인 디스코드 ID>:<YYYYMMDD>:<미션 위치>`, 본인·오늘 미션만)은 봇이 만든 웹후크·DM 메시지에만 붙는다 (웹후크 전송은 `with_components=true`). 답변 입력 창은 Text Display로 질문 전체를 보여 준다. 약점 반복: 70점 미만 질문은 `WEAK#` 항목으로 저장해 3일 뒤부터 하루 1개씩 다시 낸다
-  - 혼자 하기: 프로필 `solo` 가 켜지면 스터디 없이 웹훅 자리에 `dm:<디스코드 사용자 ID>` 가 들어가고, `channels/discord.py` 가 봇 토큰으로 DM 채널을 열어 보낸다 (`tenancy.study_groups`·`webhook_for`)
+  - 받는 곳 우선순위 (`tenancy.webhook_for`·`personal_target`): 스터디 채널 웹훅 > DM으로 받기(`solo`, `dm:<디스코드 사용자 ID>`, 봇 토큰으로 DM 채널을 열어 보냄) > 🗂️ 내 미션방(비공개 스레드, `myRoomUrl`) > 기본 웹훅
 - `channels/discord.py` 디스코드 메시지 형식과 전송 (채널 웹훅)
 - `channels/discord_bot.py` 봇 토큰 REST (채널·포럼·웹훅 생성). 토큰은 SSM `/daily-study-bot/discord-bot-token`
 - `channels/hub.py` 커뮤니티 허브 방식: `/허브설정`, 스터디 개설·참여·시작(비공개 채널), 인증 포럼 게시
+  - 서버 구조 (`/허브설정`이 역할 @작심러·@직군과 카테고리를 만든다, 예전 구조는 옮겨 줌): 📌 안내(모두, 읽기만) · 💬 커뮤니티(@작심러) · 🧭 직군 라운지(@직군) · 📚 스터디(@작심러, 스터디 채널은 스터디원만) · 🗂️ 내 미션방(사람마다 비공개 스레드, 나와 봇만)
+  - `welcome_member`: 직무를 고르면 @작심러 + 직군 역할을 주고(직무를 바꾸면 직군 역할도 바뀜) 내 미션방 스레드를 만든다. 다시 불러도 안전
+  - 주간 랭킹: 주간 정리(월 09:07) 때 허브마다 🏆-랭킹 채널에 활동 점수(`points`, 같으면 연속 일수) 상위 10명
 - `functions/discord_handler` 슬래시 명령·버튼, 깃허브 웹훅 `/github`, 지메일 연동 `/mail` (Lambda 함수 URL)
 - `functions/scheduler_jobs` 아침 미션 08:00 · 리마인드 22:00 · 판정 00:05 · 주간 정리 월 09:07 (Asia/Seoul)
 - `infra/` 본 인프라 Terraform. state는 S3 `daily-study-bot/prod.tfstate` (`backend.hcl`)
@@ -46,4 +49,5 @@
 ## 배포 설정 메모
 - GitHub OIDC는 immutable subject를 쓴다: sub = `repo:qwerty7878@<ID>/jaksim-bot@<ID>:environment:production`. 배포 역할은 이 값만 믿는다.
 - `production` 환경은 main 브랜치만 배포. 변수 `AWS_DEPLOY_ROLE_ARN`(레포), `DISCORD_APP_ID` · `DISCORD_GUILD_ID`(환경), 시크릿 `DISCORD_BOT_TOKEN`(환경).
+- 봇 초대 권한은 `channels/discord_bot.py` 의 `INVITE_PERMISSIONS = 395942423632` (채널·역할·웹후크·메시지 관리, 스레드 등). 권한을 바꾸면 이 값으로 초대 링크를 다시 만든다.
 - 다른 컴퓨터에서는 `infra/backend.hcl` 을 `backend.hcl.example` 로 다시 만들어 `terraform init -backend-config=backend.hcl`.

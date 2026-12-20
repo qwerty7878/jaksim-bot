@@ -414,6 +414,24 @@ class Repo:
             return None
         return _plain(self.table.get_item(Key={"PK": f"GUILD#{guild_id}", "SK": "CONFIG"}).get("Item"))
 
+    def list_guild_configs(self) -> list[dict]:
+        items, kwargs = [], {"FilterExpression": Attr("SK").eq("CONFIG") & Attr("PK").begins_with("GUILD#")}
+        while True:
+            res = self.table.scan(**kwargs)
+            items.extend(res.get("Items", []))
+            if "LastEvaluatedKey" not in res:
+                return _plain(items)
+            kwargs["ExclusiveStartKey"] = res["LastEvaluatedKey"]
+
+    # ── 라운지 피드 글 (스크랩 버튼용, 90일 보관) ──
+    def save_feed_item(self, iid: str, title: str, url: str, source: str) -> None:
+        import time
+        self.table.put_item(Item={"PK": f"FEED#{iid}", "SK": "META", "title": title, "url": url, "source": source,
+                                  "ttl": int(time.time()) + 90 * 86400})
+
+    def get_feed_item(self, iid: str) -> dict | None:
+        return _plain(self.table.get_item(Key={"PK": f"FEED#{iid}", "SK": "META"}).get("Item"))
+
     def save_guild_config(self, guild_id: str, cfg: dict) -> None:
         self.table.put_item(Item={**cfg, "PK": f"GUILD#{guild_id}", "SK": "CONFIG", "guildId": guild_id,
                                   "updatedAt": _now()})

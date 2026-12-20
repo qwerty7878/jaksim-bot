@@ -1,6 +1,8 @@
 """커뮤니티 허브 방식 (디스코드 서버 하나에 스터디 여러 개). 디스코드 전용 흐름.
 
-/허브설정 -> 📌 작심삼백일 카테고리에 시작 채널(고정 메시지·버튼), 스터디 모집 포럼, 인증 포럼을 만든다.
+/허브설정 -> 역할(@작심러·@직군)과 카테고리 5개를 만든다 (setup_hub 참고)
+  📌 안내(모두) · 💬 커뮤니티(@작심러) · 🧭 직군 라운지(@직군) · 📚 스터디(@작심러, 스터디 채널은 스터디원만) · 🗂️ 내 공간(본인)
+시작하기에서 직무 선택 -> welcome_member: 역할 부여 + 내 미션방(비공개 스레드)
 스터디 개설 -> 모집 포럼 글(직무 분류·종류·상태 태그 + 참여 버튼)
 참여 -> 인원이 차거나 개설자가 시작하면 직무 분류 카테고리에 비공개 채널 + 미션용 웹훅을 만든다.
 """
@@ -8,8 +10,9 @@
 import datetime as dt
 import re
 
-from channels.discord_bot import (CATEGORY, FORUM, SEND_IN_THREADS, SEND_MESSAGES, TEXT, VIEW_CHANNEL, BOT_ALLOW,
-                                  private_overwrites)
+from channels.discord_bot import (ADD_REACTIONS, BOT_ALLOW, CATEGORY, CREATE_PRIVATE_THREADS, CREATE_PUBLIC_THREADS,
+                                  FORUM, MEMBER_ALLOW, READ_HISTORY, SEND_IN_THREADS, SEND_MESSAGES, TEXT,
+                                  VIEW_CHANNEL, private_overwrites)
 from core.jobs import FAMILIES, JOBS, KINDS, job_label
 from core.proof import KINDS as PROOF_KINDS
 
@@ -20,7 +23,7 @@ NO_MENTIONS = {"parse": []}
 def hub_message() -> dict:
     return {
         "content": ("## 🚀 작심삼백일\n공부했다는 말 대신, **봇이 확인한 증거**가 쌓이는 취준 스터디예요.\n"
-                    "1. **시작하기**: 직무를 고르면 직무에 맞는 미션이 정해져요\n"
+                    "1. **시작하기**: 직무를 고르면 커뮤니티·직군 라운지가 열리고, 나만 보는 🗂️ 내 미션방이 생겨요\n"
                     "2. **스터디 찾기·개설**: 같은 직무끼리 모여요. 인원이 차면 비공개 채널이 자동으로 생겨요\n"
                     "3. **매일**: 아침 8시 미션 → 풀면 자동 체크 → 자정 결과\n"
                     "-# 인증은 `/인증`으로 올리면 AI가 확인한 뒤 ✅-인증 포럼에 올라가요. 1일1지원은 지원 완료 메일로 자동 인증돼요."),
@@ -52,36 +55,233 @@ def _tag_ids(channel: dict) -> dict:
     return {t["name"]: t["id"] for t in channel.get("available_tags", [])}
 
 
-def setup_hub(bot, repo, guild_id: str, bot_id: str) -> tuple[dict, bool]:
-    """(설정, 새로 만들었는지). 이미 있으면 그대로 돌려준다"""
-    cfg = repo.get_guild_config(guild_id)
-    if cfg and cfg.get("startChannelId"):
-        return cfg, False
-    read_only = [{"id": guild_id, "type": 0, "allow": str(VIEW_CHANNEL | SEND_IN_THREADS), "deny": str(SEND_MESSAGES)},
-                 {"id": bot_id, "type": 1, "allow": str(BOT_ALLOW), "deny": "0"}]
-    cat = bot.create_channel(guild_id, "📌 작심삼백일", CATEGORY)
-    start = bot.create_channel(guild_id, "🚀-시작하기", TEXT, cat["id"], read_only, topic="작심삼백일 시작·스터디 찾기·인증")
-    msg = bot.send(start["id"], hub_message())
-    try:
-        bot.pin(start["id"], msg["id"])
-    except Exception as e:  # 고정은 실패해도 허브는 동작한다
-        print({"level": "warn", "pin": repr(e)})
-    recruit = bot.create_channel(guild_id, "📋-스터디-모집", FORUM, cat["id"], read_only,
-                                 topic="스터디 개설은 🚀-시작하기의 버튼으로 (댓글로 질문 가능)", tags=recruit_tags())
-    verify = bot.create_channel(guild_id, "✅-인증", FORUM, cat["id"], read_only,
-                                topic="봇이 확인한 인증만 올라와요 (/인증)", tags=verify_tags())
-    rt, vt = _tag_ids(recruit), _tag_ids(verify)
-    cfg = {
-        "categoryId": cat["id"], "startChannelId": start["id"], "hubMessageId": msg["id"],
-        "recruitForumId": recruit["id"], "verifyForumId": verify["id"],
-        "recruitTags": {**{f"family:{k}": rt.get(v["label"]) for k, v in FAMILIES.items()},
-                        **{f"kind:{k}": rt.get(v["label"]) for k, v in KINDS.items()},
-                        **{f"status:{k}": rt.get(v[0]) for k, v in STATUS.items()}},
-        "verifyTags": {k: vt.get(v["label"]) for k, v in PROOF_KINDS.items()},
-        "familyCategories": {},
-    }
+# ── 서버 구조: 모두 / @작심러 / @직군 / 스터디원 / 나만 ──
+LAYOUT_VERSION = 2
+MEMBER_ROLE = ("작심러", 0x57F287)
+QNA_TAGS = [("코테", "💻"), ("CS", "📘"), ("자소서", "✍️"), ("면접", "🎤"), ("포트폴리오", "📁"), ("기타", "💬")]
+JOBS_TAGS = [("채용공고", "📮"), ("기사", "📰"), ("행사", "🎪"), ("공모전", "🏆"), ("자료", "📎")]
+REVIEW_TAGS = [("서류합격", "📄"), ("최종합격", "🎉"), ("면접후기", "🎤")]
+LOUNGE_TAGS = [("기술블로그", "📰"), ("질문", "🙋"), ("코드리뷰", "🔍"), ("면접후기", "🎤"), ("포트폴리오", "📁")]
+OPEN_LOUNGES = ["dev"]  # 사람이 모이면 다른 직군도 여기에 추가 (/허브설정 다시 실행)
+
+
+class Overwrites:
+    """채널 권한 묶음. 역할 ID: @everyone = 서버 ID"""
+    def __init__(self, guild_id: str, bot_id: str, member_role: str):
+        self.g, self.bot, self.m = guild_id, bot_id, member_role
+
+    def _bot(self):
+        return {"id": self.bot, "type": 1, "allow": str(BOT_ALLOW), "deny": "0"}
+
+    def public_read(self):  # 📌 안내: 누구나 읽기만
+        return [{"id": self.g, "type": 0, "allow": str(VIEW_CHANNEL | READ_HISTORY | ADD_REACTIONS),
+                 "deny": str(SEND_MESSAGES | CREATE_PUBLIC_THREADS | CREATE_PRIVATE_THREADS)}, self._bot()]
+
+    def hidden(self):  # 카테고리 기본: 아무도 못 봄
+        return [{"id": self.g, "type": 0, "allow": "0", "deny": str(VIEW_CHANNEL)}, self._bot()]
+
+    def _for(self, role, allow, deny=0):
+        return self.hidden() + [{"id": role, "type": 0, "allow": str(allow), "deny": str(deny)}]
+
+    def members_talk(self, role=None):  # 글쓰기·포럼 글 올리기 가능
+        return self._for(role or self.m, MEMBER_ALLOW | ADD_REACTIONS)
+
+    def members_comment(self, role=None):  # 포럼: 글은 봇만, 댓글은 가능 (모집·인증)
+        return self._for(role or self.m, VIEW_CHANNEL | READ_HISTORY | SEND_IN_THREADS | ADD_REACTIONS, SEND_MESSAGES)
+
+    def members_read(self):  # 읽기만 (랭킹)
+        return self._for(self.m, VIEW_CHANNEL | READ_HISTORY | ADD_REACTIONS,
+                         SEND_MESSAGES | SEND_IN_THREADS | CREATE_PUBLIC_THREADS | CREATE_PRIVATE_THREADS)
+
+    def my_room_parent(self):  # 내 미션방이 달리는 채널: 보이기만, 직접 글·스레드 못 만듦
+        return self._for(self.m, VIEW_CHANNEL | READ_HISTORY | SEND_IN_THREADS,
+                         SEND_MESSAGES | CREATE_PUBLIC_THREADS | CREATE_PRIVATE_THREADS)
+
+
+def rules_message() -> dict:
+    return {"content": ("## 📜 작심삼백일 규칙\n"
+                        "1. **서로 존중**: 비난·조롱·차별 표현은 바로 경고, 반복되면 퇴장이에요.\n"
+                        "2. **개인정보와 회사명**: 스터디 채널·인증에는 지원한 회사 이름을 쓰지 않아요. "
+                        "지원 현황은 각자 🗂️ 내 미션방에서만 보여요.\n"
+                        "3. **광고·도배 금지**: 강의·유료 서비스 홍보, 같은 글 반복은 삭제해요.\n"
+                        "4. **인증은 정직하게**: 봇이 확인한 인증만 ✅-인증에 올라가요. 남의 사진을 쓰면 퇴장이에요.\n"
+                        "5. **스터디는 꾸준히**: 7일 동안 아무도 활동하지 않으면 경고 후 정리돼요.\n\n"
+                        "**입장 방법**: 🚀-시작하기에서 **직무를 고르면** 커뮤니티·스터디·직군 라운지가 열리고, "
+                        "나만 보는 🗂️ 내 미션방이 생겨요."),
+            "allowed_mentions": NO_MENTIONS}
+
+
+def room_intro() -> dict:
+    return {"content": ("## 🗂️ 내 미션방\n이 채널 아래에 **사람마다 비공개 스레드**가 하나씩 생겨요. "
+                        "나와 봇만 볼 수 있어서 미션, 면접 채점, 지원 현황 브리핑이 여기로 와요.\n"
+                        "-# 스터디에 참여하면 미션은 스터디 채널로 가요. DM으로 받고 싶으면 `/설정` → DM으로 받기."),
+            "allowed_mentions": NO_MENTIONS}
+
+
+def _tags(pairs) -> list[dict]:
+    return [_tag(n, e) for n, e in pairs]
+
+
+def setup_hub(bot, repo, guild_id: str, bot_id: str) -> tuple[dict, list[str]]:
+    """서버 구조를 만든다. 이미 있는 것은 그대로 두고 없는 것만 추가한다 (다시 실행해도 안전).
+    예전 구조(📌 작심삼백일 카테고리 하나)는 시작 채널을 📌 안내로 옮기고, 그 카테고리를 📚 스터디로 바꾼다.
+    반환: (설정, 새로 만든 것 이름 목록)"""
+    cfg = {k: v for k, v in (repo.get_guild_config(guild_id) or {}).items()
+           if k not in ("PK", "SK", "guildId", "updatedAt")}
+    added: list[str] = []
+    old_layout = bool(cfg.get("startChannelId")) and cfg.get("layout") != LAYOUT_VERSION
+
+    roles = dict(cfg.get("roles") or {})
+    if not roles.get("member"):
+        roles["member"] = bot.create_role(guild_id, *MEMBER_ROLE)["id"]
+        added.append("@작심러 역할")
+    for k, f in FAMILIES.items():
+        if not roles.get(f"family:{k}"):
+            roles[f"family:{k}"] = bot.create_role(guild_id, f"{f['emoji']} {f['label']}")["id"]
+            added.append(f"@{f['label']} 역할")
+    cfg["roles"] = roles
+    ow = Overwrites(guild_id, bot_id, roles["member"])
+
+    def make(key, name, kind, parent=None, overwrites=None, topic=None, tags=None, label=None):
+        if not cfg.get(key):
+            ch = bot.create_channel(guild_id, name, kind, parent, overwrites, topic=topic, tags=tags)
+            cfg[key] = ch["id"]
+            added.append(label or name)
+            return ch
+        return None
+
+    def pin_send(channel_id, payload):
+        msg = bot.send(channel_id, payload)
+        try:
+            bot.pin(channel_id, msg["id"])
+        except Exception as e:  # 고정은 실패해도 동작한다
+            print({"level": "warn", "pin": repr(e)})
+        return msg
+
+    # 📌 안내 (모두)
+    make("infoCategoryId", "📌 안내", CATEGORY, overwrites=ow.public_read())
+    make("noticeChannelId", "📢-공지", TEXT, cfg["infoCategoryId"], ow.public_read(), topic="운영진 공지")
+    if make("rulesChannelId", "📜-규칙", TEXT, cfg["infoCategoryId"], ow.public_read(), topic="입장 전 꼭 읽어 주세요"):
+        pin_send(cfg["rulesChannelId"], rules_message())
+    if make("startChannelId", "🚀-시작하기", TEXT, cfg["infoCategoryId"], ow.public_read(),
+            topic="직무를 고르면 커뮤니티가 열려요"):
+        cfg["hubMessageId"] = pin_send(cfg["startChannelId"], hub_message())["id"]
+    elif old_layout:
+        bot.edit_channel(cfg["startChannelId"], parent_id=cfg["infoCategoryId"], permission_overwrites=ow.public_read())
+        added.append("🚀-시작하기를 📌 안내로 이동")
+
+    # 💬 커뮤니티 (@작심러)
+    make("communityCategoryId", "💬 커뮤니티", CATEGORY, overwrites=ow.members_talk())
+    cid = cfg["communityCategoryId"]
+    make("chatChannelId", "💬-자유수다", TEXT, cid, ow.members_talk())
+    qna = make("qnaForumId", "🙋-질문답변", FORUM, cid, ow.members_talk(), topic="코테·CS·자소서·면접 질문", tags=_tags(QNA_TAGS))
+    jobs = make("jobsForumId", "📰-취업정보", FORUM, cid, ow.members_talk(), topic="공고·기사·행사 공유", tags=_tags(JOBS_TAGS))
+    make("reviewsForumId", "🎉-합격후기", FORUM, cid, ow.members_talk(), topic="서류·면접·최종 후기", tags=_tags(REVIEW_TAGS))
+    make("rankingChannelId", "🏆-랭킹", TEXT, cid, ow.members_read(), topic="매주 월요일 봇이 올려요")
+    for ch, key, pairs in ((qna, "qnaTags", QNA_TAGS), (jobs, "jobsTags", JOBS_TAGS)):
+        if ch:
+            cfg[key] = _tag_ids(ch)
+
+    # 🧭 직군 라운지 (@직군)
+    make("loungeCategoryId", "🧭 직군 라운지", CATEGORY, overwrites=ow.hidden())
+    lounges, lounge_tags = dict(cfg.get("lounges") or {}), dict(cfg.get("loungeTags") or {})
+    for fam in OPEN_LOUNGES:
+        if not lounges.get(fam):
+            f = FAMILIES[fam]
+            ch = bot.create_channel(guild_id, f"{f['emoji']}-{f['label']}-라운지", FORUM, cfg["loungeCategoryId"],
+                                    ow.members_talk(roles[f"family:{fam}"]),
+                                    topic=f"{f['label']} 직군만 보여요 · 기술 블로그 새 글이 매일 아침 올라와요",
+                                    tags=_tags(LOUNGE_TAGS))
+            lounges[fam], lounge_tags[fam] = ch["id"], _tag_ids(ch)
+            added.append(f"{f['emoji']}-{f['label']}-라운지")
+    cfg["lounges"], cfg["loungeTags"] = lounges, lounge_tags
+
+    # 📚 스터디 (@작심러, 스터디 채널은 스터디원만)
+    if cfg.get("categoryId") and old_layout:  # 예전 '📌 작심삼백일' 카테고리를 그대로 쓴다
+        bot.edit_channel(cfg["categoryId"], name="📚 스터디", permission_overwrites=ow.members_comment())
+        for key in ("recruitForumId", "verifyForumId"):
+            if cfg.get(key):
+                bot.edit_channel(cfg[key], permission_overwrites=ow.members_comment())
+        added.append("📚 스터디 (기존 채널을 @작심러 전용으로)")
+    make("categoryId", "📚 스터디", CATEGORY, overwrites=ow.members_comment())
+    recruit = make("recruitForumId", "📋-스터디-모집", FORUM, cfg["categoryId"], ow.members_comment(),
+                   topic="스터디 개설은 🚀-시작하기의 버튼으로 (댓글로 질문 가능)", tags=recruit_tags())
+    verify = make("verifyForumId", "✅-인증", FORUM, cfg["categoryId"], ow.members_comment(),
+                  topic="봇이 확인한 인증만 올라와요 (/인증)", tags=verify_tags())
+    if recruit:
+        rt = _tag_ids(recruit)
+        cfg["recruitTags"] = {**{f"family:{k}": rt.get(v["label"]) for k, v in FAMILIES.items()},
+                              **{f"kind:{k}": rt.get(v["label"]) for k, v in KINDS.items()},
+                              **{f"status:{k}": rt.get(v[0]) for k, v in STATUS.items()}}
+    if verify:
+        vt = _tag_ids(verify)
+        cfg["verifyTags"] = {k: vt.get(v["label"]) for k, v in PROOF_KINDS.items()}
+    cfg.setdefault("familyCategories", {})
+
+    # 🗂️ 내 공간 (본인 + 봇)
+    make("myCategoryId", "🗂️ 내 공간", CATEGORY, overwrites=ow.my_room_parent())
+    if make("myChannelId", "🗂️-내-미션", TEXT, cfg["myCategoryId"], ow.my_room_parent(),
+            topic="사람마다 비공개 스레드가 생겨요 (나와 봇만 보여요)"):
+        pin_send(cfg["myChannelId"], room_intro())
+    if not cfg.get("myWebhook"):
+        cfg["myWebhook"] = bot.create_webhook(cfg["myChannelId"])
+
+    cfg["layout"] = LAYOUT_VERSION
     repo.save_guild_config(guild_id, cfg)
-    return cfg, True
+    return cfg, added
+
+
+def welcome_member(bot, repo, cfg: dict, guild_id: str, discord_id: str, display_name: str) -> dict:
+    """직무를 고른 사람: @작심러·@직군 역할을 주고, 내 미션방(비공개 스레드)을 만든다. 다시 불러도 안전.
+    반환: {"ok", "room": 스레드 ID 또는 None, "new_room": 이번에 만들었는지}"""
+    from core.jobs import family_of, job_of
+    roles = cfg.get("roles") or {}
+    uid = repo.ensure_user(discord_id)
+    p = repo.get_profile(uid) or {}
+    fam = family_of(job_of(p))
+    if not (fam and roles.get("member")):
+        return {"ok": False, "room": None, "new_room": False}
+    bot.add_role(guild_id, discord_id, roles["member"])
+    for k in FAMILIES:  # 직무를 바꾸면 직군 역할도 바뀐다
+        rid = roles.get(f"family:{k}")
+        if not rid:
+            continue
+        if k == fam:
+            bot.add_role(guild_id, discord_id, rid)
+        elif p.get("familyRole") == k:
+            bot.remove_role(guild_id, discord_id, rid)
+    if p.get("familyRole") != fam:
+        repo.set_profile_fields(uid, familyRole=fam)
+    if p.get("myRoomGuild") == guild_id and p.get("myRoomId"):
+        return {"ok": True, "room": p["myRoomId"], "new_room": False}
+    if not (cfg.get("myChannelId") and cfg.get("myWebhook")):
+        return {"ok": True, "room": None, "new_room": False}
+    t = bot.create_private_thread(cfg["myChannelId"], f"🗂️ {display_name}의 미션방")
+    bot.add_thread_member(t["id"], discord_id)
+    repo.set_profile_fields(uid, myRoomId=t["id"], myRoomGuild=guild_id,
+                            myRoomUrl=f"{cfg['myWebhook']}#thread={t['id']}")
+    bot.send(t["id"], {"content": f"<@{discord_id}> 🗂️ **내 미션방**이에요. 나와 봇만 볼 수 있어요.\n"
+                                  "- 아침 8시 미션, 면접 [답변하기] 버튼, 밤 10시 리마인드가 여기로 와요\n"
+                                  "- 스터디에 참여하면 그때부터는 스터디 채널로 가요\n"
+                                  "-# 개수·습관·받는 곳은 `/설정`에서 바꿀 수 있어요.",
+                       "allowed_mentions": {"users": [discord_id]}})
+    return {"ok": True, "room": t["id"], "new_room": True}
+
+
+def ranking_message(profiles: list[dict], week_label: str) -> dict | None:
+    from core.levels import level_of
+    rows = sorted((p for p in profiles if int(p.get("points") or 0) > 0),
+                  key=lambda p: (-int(p.get("points") or 0), -int(p.get("streak") or 0)))[:10]
+    if not rows:
+        return None
+    medals = ["🥇", "🥈", "🥉"]
+    lines = [f"## 🏆 {week_label} 랭킹"]
+    for i, p in enumerate(rows):
+        lv, _ = level_of(int(p.get("points") or 0))
+        lines.append(f"{medals[i] if i < 3 else f'{i + 1}.'} <@{p['discordId']}> · Lv{lv} · "
+                     f"{int(p.get('points') or 0)}점 · 🔥 {int(p.get('streak') or 0)}일")
+    lines.append("-# 미션 성공 +10 · 인증 +5 · 지원 +5. 이번 주도 화이팅!")
+    return {"content": "\n".join(lines), "allowed_mentions": NO_MENTIONS}
 
 
 # ── 모집 ──

@@ -167,7 +167,8 @@ def _settings_panel(discord_id: str, note: str | None = None) -> dict:
     uid = repo.ensure_user(discord_id)
     profile = repo.get_profile(uid) or {}
     study = repo.get_study(profile["primaryStudyId"]) if profile.get("primaryStudyId") else None
-    msg = settings_message({**effective(profile, study), "solo": bool(profile.get("solo"))})
+    msg = settings_message({**effective(profile, study), "solo": bool(profile.get("solo")),
+                            "room": bool(profile.get("myRoomUrl"))})
     if note:
         msg["content"] = note + "\n" + msg["content"]
     return msg
@@ -192,6 +193,27 @@ def _defer_job(interaction: dict, name: str, context, **extra) -> dict:
     return {"type": RESPONSE_DEFERRED, "data": {"flags": FLAG_EPHEMERAL}}
 
 
+def _display_name(interaction: dict) -> str:
+    member = interaction.get("member") or {}
+    user = member.get("user") or interaction.get("user") or {}
+    return (member.get("nick") or user.get("global_name") or user.get("username") or "나")[:30]
+
+
+def _start_welcome(interaction: dict, context) -> bool:
+    """허브 서버면 역할·내 미션방 만들기를 비동기로 시작하고 True"""
+    gid = interaction.get("guild_id")
+    if not gid or context is None:
+        return False
+    cfg = _get_deps()["repo"].get_guild_config(gid)
+    if not (cfg or {}).get("roles"):
+        return False
+    _invoke_async(context.function_name, {"deferred": {
+        "name": "welcome_member", "discord_id": _user_id(interaction), "guild_id": gid,
+        "display_name": _display_name(interaction),
+        "application_id": interaction["application_id"], "token": interaction["token"]}})
+    return True
+
+
 def _component(interaction: dict, base_url: str, context=None) -> dict:
     """/시작 체크리스트와 허브(시작 채널·모집글)의 버튼·메뉴"""
     from core.jobs import FAMILIES, JOBS, family_of, job_of
@@ -214,6 +236,8 @@ def _component(interaction: dict, base_url: str, context=None) -> dict:
         if interaction.get("guild_id"):
             repo.set_home_guild(uid, interaction["guild_id"])
         note = f"🎯 직무를 **{JOBS[value]['label']}**(으)로 정했어요."
+        if _start_welcome(interaction, context):
+            note += "\n⏳ 커뮤니티 입장 권한과 🗂️ 내 미션방을 만드는 중이에요…"
         return {"type": RESPONSE_UPDATE, "data": _onboarding(discord_id, note)}
     if cid in GUIDES:
         return _ephemeral(GUIDES[cid])
@@ -256,8 +280,9 @@ def _component(interaction: dict, base_url: str, context=None) -> dict:
         uid = repo.ensure_user(discord_id)
         on = not bool((repo.get_profile(uid) or {}).get("solo"))
         repo.set_solo(uid, on)
-        note = ("📩 혼자 하기를 켰어요. 스터디가 없을 때는 미션이 DM으로 와요 (봇 DM을 막아 두지 마세요)." if on
-                else "혼자 하기를 껐어요.")
+        has_room = bool((repo.get_profile(uid) or {}).get("myRoomUrl"))
+        note = ("📩 DM으로 받기를 켰어요. 스터디가 없을 때는 미션이 DM으로 와요 (봇 DM을 막아 두지 마세요)." if on
+                else "DM으로 받기를 껐어요." + (" 이제 🗂️ 내 미션방으로 와요." if has_room else ""))
         data_ = _settings_panel(discord_id, note) if cid == "set:solo" else _onboarding(discord_id, note)
         return {"type": RESPONSE_UPDATE, "data": data_}
     if cid == "set:refresh":
@@ -269,6 +294,8 @@ def _component(interaction: dict, base_url: str, context=None) -> dict:
     uid = repo.find_user_id_by_discord(discord_id)
     profile = repo.get_profile(uid) if uid else None
     if cid == "hub:start":
+        if job_of(profile) and not (profile or {}).get("myRoomId"):
+            _start_welcome(interaction, context)  # 예전에 직무를 고른 사람도 역할·방을 받게
         return {"type": RESPONSE_MESSAGE, "data": _onboarding(discord_id)}
     if cid in ("hub:find", "hub:findf"):
         from channels.hub import find_message
@@ -306,12 +333,21 @@ def _run_hub(job: dict, bot=None) -> str:
     gid, bot_id = job.get("guild_id"), job["application_id"]
     name = job["name"]
     if name == "hub_setup":
-        cfg, created = hub.setup_hub(bot, repo, gid, bot_id)
-        if not created:
-            return f"이미 허브가 설정돼 있어요 → <#{cfg['startChannelId']}>"
-        return (f"✅ 허브를 만들었어요.\n- 시작: <#{cfg['startChannelId']}> (버튼 고정됨)\n"
-                f"- 스터디 모집: <#{cfg['recruitForumId']}>\n- 인증: <#{cfg['verifyForumId']}>\n"
-                "-# 스터디 채널은 인원이 차면 직무 분류별 카테고리 아래에 자동으로 생겨요.")
+        cfg, added = hub.setup_hub(bot, repo, gid, bot_id)
+        if not added:
+            return f"이미 최신 구조예요 → <#{cfg['startChannelId']}>"
+        # 예전에 직무를 고른 사람들: 역할과 내 미션방을 바로 준다 (최대 50명, 나머지는 시작하기를 누르면 받음)
+        granted = 0
+        for p in [p for p in repo.list_profiles() if p.get("homeGuildId") == gid and p.get("job")][:50]:
+            try:
+                granted += hub.welcome_member(bot, repo, cfg, gid, p["discordId"], "멤버")["ok"]
+            except Exception as e:
+                print(json.dumps({"level": "warn", "welcome_existing": repr(e)}))
+        lines = "\n".join(f"- {a}" for a in added[:20])
+        return (f"✅ 서버 구조를 만들었어요.\n{lines}\n"
+                f"- 기존 멤버 {granted}명에게 역할과 🗂️ 내 미션방을 줬어요\n"
+                f"-# 시작: <#{cfg['startChannelId']}> · 봇 역할이 @작심러보다 위에 있어야 역할을 줄 수 있어요 "
+                "(서버 설정 → 역할에서 봇 역할을 위로 끌어 올리기).")
     cfg = repo.get_guild_config(gid)
     if not cfg:
         return "이 서버에는 허브가 아직 없어요. 관리자가 `/허브설정`을 먼저 해 주세요."
@@ -427,6 +463,25 @@ def _run_deferred(job: dict) -> dict:
             print(json.dumps({"level": "error", "command": job.get("name"), "error": repr(e)}))
             content = "처리 중 문제가 생겼어요. 잠시 후 다시 시도해 주세요. (봇 권한: 채널·웹후크·스레드 관리가 필요해요)"
         _edit_original(job["application_id"], job["token"], content)
+        return {"ok": True}
+    if job.get("name") == "welcome_member":  # 직무 선택 뒤: 역할 + 내 미션방 -> 시작하기 화면에 결과 표시
+        from channels import hub
+        note = None
+        try:
+            cfg = _get_deps()["repo"].get_guild_config(job["guild_id"]) or {}
+            out = hub.welcome_member(_bot(), _get_deps()["repo"], cfg, job["guild_id"], job["discord_id"],
+                                     job.get("display_name") or "나")
+            if out["ok"]:
+                note = "✅ 커뮤니티·스터디·직군 라운지가 열렸어요." + (
+                    f"\n🗂️ 내 미션방 → <#{out['room']}> (나와 봇만 보여요)" if out.get("room") else "")
+        except Exception as e:
+            print(json.dumps({"level": "error", "command": "welcome_member", "error": repr(e)}))
+            note = "⚠️ 입장 권한을 주지 못했어요. 운영진에게 봇 역할 순서(봇 역할이 @작심러보다 위)를 확인해 달라고 알려 주세요."
+        if note:
+            try:
+                _edit_original(job["application_id"], job["token"], _onboarding(job["discord_id"], note))
+            except Exception as e:
+                print(json.dumps({"level": "warn", "welcome_member_edit": repr(e)}))
         return {"ok": True}
     if job.get("name") == "onboard_boj":
         try:

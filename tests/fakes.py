@@ -114,6 +114,15 @@ class HubRepoFake(TenancyFake):
     def get_guild_config(self, g):
         return self.cfg.get(g)
 
+    def list_guild_configs(self):
+        return [{**c, "guildId": g} for g, c in self.cfg.items()]
+
+    def save_feed_item(self, iid, title, url, source):
+        self.__dict__.setdefault("feed", {})[iid] = {"title": title, "url": url, "source": source}
+
+    def get_feed_item(self, iid):
+        return self.__dict__.get("feed", {}).get(iid)
+
     def save_guild_config(self, g, cfg):
         self.cfg[g] = dict(cfg)
 
@@ -224,6 +233,25 @@ class FakeBot:
     def create_webhook(self, c, name="x"):
         self.calls.append(("webhook", c))
         return f"https://discord.com/api/webhooks/{c}/tok"
+
+    def create_role(self, guild_id, name, color=0):
+        r = {"id": self._id(), "name": name}
+        self.calls.append(("create_role", r))
+        return r
+
+    def add_role(self, g, u, r):
+        self.calls.append(("add_role", u, r))
+
+    def remove_role(self, g, u, r):
+        self.calls.append(("remove_role", u, r))
+
+    def create_private_thread(self, channel_id, name):
+        t = {"id": self._id(), "name": name, "parent_id": channel_id}
+        self.calls.append(("thread", t))
+        return t
+
+    def add_thread_member(self, t, u):
+        self.calls.append(("thread_member", t, u))
 
     def of(self, name):
         return [c for c in self.calls if c[0] == name]
