@@ -74,6 +74,15 @@ class HubRepoFake(TenancyFake):
     def set_job(self, uid, job):
         self.users[uid]["job"] = job
 
+    def set_settings(self, uid, settings):
+        self.users[uid]["settings"] = settings
+
+    def set_solo(self, uid, solo):
+        self.users[uid]["solo"] = solo
+
+    def set_certs(self, uid, certs):
+        self.users[uid]["certs"] = certs
+
     def set_home_guild(self, uid, g):
         self.users[uid].setdefault("homeGuildId", g)
 

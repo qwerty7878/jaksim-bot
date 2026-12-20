@@ -124,7 +124,8 @@ def test_pick_sql_rotates_by_date():
 # ── 미션 ──
 def test_build_and_format_mission_uses_solved_handle():
     client = FakeSolvedAc()
-    profile = {"bojHandle": "hj", "solvedHandle": "hj_solved", "baseLevel": 8, "discordId": "42", "githubRepo": "hj/algo"}
+    profile = {"bojHandle": "hj", "solvedHandle": "hj_solved", "baseLevel": 8, "discordId": "42", "githubRepo": "hj/algo",
+               "settings": {"habits": []}}
     sql = [{"id": 59034, "title": "모든 레코드 조회하기"}]
     day = dt.date(2026, 12, 19)
     items = build_mission(client, profile, day, sql)
@@ -183,7 +184,7 @@ def test_register_bad_manual_tier():
 
 
 def test_mission_without_github_uses_solvedac_and_skips_sql():
-    profile = {"bojHandle": "hj", "baseLevel": 8, "discordId": "42"}
+    profile = {"bojHandle": "hj", "baseLevel": 8, "discordId": "42", "settings": {"habits": []}}
     items = build_mission(FakeSolvedAc(), profile, dt.date(2026, 12, 19), [{"id": 1, "title": "s"}])
     assert all(i["verifier"] == "solvedac" for i in items) and not any(i["type"] == "sql" for i in items)
 

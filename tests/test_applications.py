@@ -174,7 +174,9 @@ def test_morning_adds_apply_items_and_notes(monkeypatch):
     sched.morning(r, C(), "https://hook", send=lambda u, p: posts.append(p) or "M", interview_questions=[],
                   notion=Notion(PAGES))
     items, notes = r.saved
-    assert [i["title"] for i in items if i["type"] == "apply"] == ["지원서 제출", "지원서 제출", "오늘 1곳 지원하기"]
+    assert [i["title"] for i in items if i["type"] == "apply"] == ["지원서 제출", "지원서 제출"]
+    # 1일1지원 습관이 켜져 있으면 /지원설정의 하루 목표 항목은 겹치니 빠진다
+    assert [i["kind"] for i in items if i["type"] == "habit"] == ["wake", "apply", "exercise", "scrap"]
     content = posts[0]["content"]
     assert "📮 마감 임박 1곳 (D-3)" in content and "📮 지원 · D-day" in content
     assert "토스" not in content and "아이티아이즈" not in content  # 스터디 채널에 회사 이름 노출 금지

@@ -34,9 +34,10 @@ def test_taxonomy():
 def test_marketing_pack_has_scrap_and_job_interview_no_algorithm():
     items = build_mission(NoCall(), {"job": "marketing"}, D, [], QS)
     kinds = [(i["type"], i.get("track")) for i in items]
-    assert kinds == [("interview", "personality"), ("interview", "job"), ("scrap", None)]
+    assert kinds == [("interview", "personality"), ("interview", "job")] + [("habit", None)] * 4
+    assert [i["kind"] for i in items if i["type"] == "habit"] == ["wake", "apply", "exercise", "scrap"]
     v = mission_view("1", D, items)
-    assert v["total"] == 3 and any("스크랩" in r["meta"] for r in v["rows"])
+    assert v["total"] == 6 and any("습관" in r["meta"] for r in v["rows"])
 
 
 def test_backend_pack_unchanged_and_data_gets_job_question():

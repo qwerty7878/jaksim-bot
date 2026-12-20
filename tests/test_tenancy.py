@@ -168,3 +168,13 @@ def test_refund_ai_quota(repo):
     repo.refund_ai_quota("u", D, attr="mailCalls")
     assert repo.consume_ai_quota("u", D, 1, attr="mailCalls")
     repo.refund_ai_quota("x", D)  # 기록이 없어도 오류 없이 넘어간다
+
+
+
+def test_settings_solo_certs_persist(repo):
+    uid = repo.ensure_user("d1")
+    repo.set_settings(uid, {"counts": {"algo": 5}, "habits": ["wake"], "wakeTime": "07:00"})
+    repo.set_solo(uid, True)
+    repo.set_certs(uid, [{"name": "ADsP", "examDate": "2027-03-01"}])
+    p = repo.get_profile(uid)
+    assert p["settings"]["counts"]["algo"] == 5 and p["solo"] is True and p["certs"][0]["name"] == "ADsP"
