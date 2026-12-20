@@ -89,14 +89,15 @@ def load_notion_cs() -> list[dict] | None:
         return None
 
 
-def todays_interview_questions(day: dt.date, notion_qs: list[dict] | None = None, cs_exclude=()) -> list[dict]:
-    """오늘의 면접 질문 (인성 · CS 기본 · CS 심화). 목표에 맞지 않는 CS 분야는 뺀다"""
+def todays_interview_questions(day: dt.date, notion_qs: list[dict] | None = None, cs_exclude=(),
+                               job_question: dict | None = None) -> list[dict]:
+    """오늘의 면접 질문 (인성 · CS 기본 · CS 심화 · 직무). 직무에 맞지 않는 CS 분야는 뺀다"""
     from core import interview
-    return interview.todays_questions(day, notion_qs, cs_exclude)
+    return interview.todays_questions(day, notion_qs, cs_exclude, job_question)
 
 
 def morning(repo, client, webhook_url: str, force: bool = False, send=discord.post, interview_questions="auto",
-            notion="auto") -> dict:
+            notion="auto", ask=None) -> dict:
     day = today_kst()
     notion = get_notion() if notion == "auto" else notion
     apply_cache: dict = {}
@@ -116,10 +117,14 @@ def morning(repo, client, webhook_url: str, force: bool = False, send=discord.po
             from core.packs import pack_id, pack_of
             if fixed_questions is not None:
                 questions = fixed_questions
-            else:  # 목표(팩)마다 맞지 않는 CS 분야를 뺀 질문 (하루에 팩당 한 번만 계산)
-                pid = pack_id(profile)
+            else:  # 직무(팩)마다: 맞지 않는 CS 분야를 빼고, 직무 면접 질문을 붙인다 (하루에 직무당 한 번만)
+                pid, pack = pack_id(profile), pack_of(profile)
                 if pid not in by_pack:
-                    by_pack[pid] = todays_interview_questions(day, notion_qs, pack_of(profile)["cs_exclude"])
+                    job_q = None
+                    if pack["job_interview"]:
+                        from core import jobq, review
+                        job_q = jobq.todays_job_question(repo, ask or review.ask_ai, pid, day)
+                    by_pack[pid] = todays_interview_questions(day, notion_qs, pack["cs_exclude"], job_q)
                 questions = by_pack[pid]
             items = build_mission(client, profile, day, sql_problems, questions)
             extra_items, notes = apply_extras(notion, profile, day, apply_cache)
@@ -130,7 +135,7 @@ def morning(repo, client, webhook_url: str, force: bool = False, send=discord.po
             message_id = send(group["webhook"], discord.mission_message(view))
             repo.set_mission_message(user_id, day, message_id)  # 푼 문제가 생기면 이 메시지를 고친다
             sent += 1
-        except (SolvedAcError, OSError) as e:
+        except (SolvedAcError, OSError, KeyError) as e:
             # 한 사람이 실패해도 나머지는 계속 보낸다
             print(json.dumps({"level": "error", "user": user_id, "error": repr(e)}))
             failed.append(user_id)

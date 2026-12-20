@@ -36,8 +36,7 @@ def mission_message(view: dict) -> dict:
 
 
 def onboarding_message(view: dict) -> dict:
-    """/시작 체크리스트 (나만 보이는 메시지 + 버튼·메뉴)"""
-    from core.packs import PACKS
+    """/시작 체크리스트 (나만 보이는 메시지 + 메뉴·버튼). 큰 분류 -> 직무 2단계 선택"""
     lines = [f"## {view['title']}"]
     if view.get("note"):
         lines += [view["note"], ""]
@@ -46,22 +45,29 @@ def onboarding_message(view: dict) -> dict:
         lines.append(f"{mark} **{i}. {s['title']}** · {s['detail']}")
     lines.append(f"-# {view['footer']}")
 
-    rows = [{"type": 1, "components": [
-        {"type": 2, "style": 2 if view["registered"] else 1, "custom_id": "onb:boj",
-         "label": "백준 아이디 바꾸기" if view["registered"] else "백준 아이디 입력", "emoji": {"name": "🧮"}},
-        {"type": 2, "style": 2, "custom_id": "onb:refresh", "label": "새로고침", "emoji": {"name": "🔄"}},
-    ]}]
-    if view["registered"]:
+    rows = [{"type": 1, "components": [{
+        "type": 3, "custom_id": "onb:family", "placeholder": "큰 분류 고르기",
+        "options": [{"label": f["label"], "value": f["value"], "emoji": {"name": f["emoji"]},
+                     "default": view.get("family") == f["value"]} for f in view["families"]],
+    }]}]
+    if view.get("jobs"):
         rows.append({"type": 1, "components": [{
-            "type": 3, "custom_id": "onb:goal", "placeholder": "목표를 골라 주세요",
-            "options": [{"label": p["label"], "value": k, "emoji": {"name": p["emoji"]},
-                         "default": view.get("goal") == k} for k, p in PACKS.items()],
+            "type": 3, "custom_id": "onb:job", "placeholder": "직무 고르기",
+            "options": [{"label": j["label"], "value": j["value"], "default": view.get("job") == j["value"]}
+                        for j in view["jobs"]],
         }]})
-        rows.append({"type": 1, "components": [
-            {"type": 2, "style": 2, "custom_id": "onb:github", "label": "깃허브 연결", "emoji": {"name": "🐙"}},
-            {"type": 2, "style": 2, "custom_id": "onb:notion", "label": "노션 연결", "emoji": {"name": "📒"}},
-            {"type": 2, "style": 2, "custom_id": "onb:mail", "label": "지메일 연결", "emoji": {"name": "📧"}},
-        ]})
+    buttons = []
+    if view.get("needs_boj") or view.get("registered"):
+        buttons.append({"type": 2, "style": 2 if view["registered"] else 1, "custom_id": "onb:boj",
+                        "label": "백준 아이디 바꾸기" if view["registered"] else "백준 아이디 입력",
+                        "emoji": {"name": "🧮"}})
+    if view.get("has_user"):
+        if view.get("algorithm"):
+            buttons.append({"type": 2, "style": 2, "custom_id": "onb:github", "label": "깃허브", "emoji": {"name": "🐙"}})
+        buttons += [{"type": 2, "style": 2, "custom_id": "onb:notion", "label": "노션", "emoji": {"name": "📒"}},
+                    {"type": 2, "style": 2, "custom_id": "onb:mail", "label": "지메일", "emoji": {"name": "📧"}}]
+    buttons.append({"type": 2, "style": 2, "custom_id": "onb:refresh", "label": "새로고침", "emoji": {"name": "🔄"}})
+    rows.append({"type": 1, "components": buttons[:5]})
     return {"content": "\n".join(lines), "components": rows, "flags": 64, "allowed_mentions": {"parse": []}}
 
 

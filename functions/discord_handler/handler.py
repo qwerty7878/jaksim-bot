@@ -138,12 +138,12 @@ def _interview_modal(discord_id: str, track: str) -> dict:
     return interview_modal(track, TRACKS[track]["label"], question)
 
 
-def _onboarding(discord_id: str, note: str | None = None) -> dict:
+def _onboarding(discord_id: str, note: str | None = None, family: str | None = None) -> dict:
     from channels.discord import onboarding_message
     from core.onboarding import onboarding_view
     repo = _get_deps()["repo"]
     uid = repo.find_user_id_by_discord(discord_id)
-    return onboarding_message(onboarding_view(repo.get_profile(uid) if uid else None, note))
+    return onboarding_message(onboarding_view(repo.get_profile(uid) if uid else None, note, family))
 
 
 GUIDES = {
@@ -154,31 +154,38 @@ GUIDES = {
 }
 
 
+def _ephemeral(content: str) -> dict:
+    return {"type": RESPONSE_MESSAGE, "data": {"content": content, "flags": FLAG_EPHEMERAL}}
+
+
 def _component(interaction: dict, base_url: str) -> dict:
     """/시작 메시지의 버튼·메뉴"""
+    from core.jobs import FAMILIES, JOBS
     data, discord_id = interaction.get("data", {}), _user_id(interaction)
     cid = data.get("custom_id", "")
+    value = (data.get("values") or [""])[0]
+    repo = _get_deps()["repo"]
+
+    # ── /시작 ──
     if cid == "onb:boj":
         from channels.discord import onboarding_boj_modal
         return onboarding_boj_modal()
     if cid == "onb:refresh":
         return {"type": RESPONSE_UPDATE, "data": _onboarding(discord_id)}
-    if cid == "onb:goal":
-        from core.packs import PACKS
-        goal = (data.get("values") or [""])[0]
-        repo = _get_deps()["repo"]
-        uid = repo.find_user_id_by_discord(discord_id)
-        note = None
-        if uid and goal in PACKS:
-            repo.set_goal(uid, goal)
-            note = f"🎯 목표를 **{PACKS[goal]['label']}**(으)로 정했어요."
+    if cid == "onb:family" and value in FAMILIES:
+        return {"type": RESPONSE_UPDATE, "data": _onboarding(discord_id, family=value)}
+    if cid == "onb:job" and value in JOBS:
+        uid = repo.ensure_user(discord_id)
+        repo.set_job(uid, value)
+        if interaction.get("guild_id"):
+            repo.set_home_guild(uid, interaction["guild_id"])
+        note = f"🎯 직무를 **{JOBS[value]['label']}**(으)로 정했어요."
         return {"type": RESPONSE_UPDATE, "data": _onboarding(discord_id, note)}
     if cid in GUIDES:
-        return {"type": RESPONSE_MESSAGE, "data": {"content": GUIDES[cid], "flags": FLAG_EPHEMERAL}}
+        return _ephemeral(GUIDES[cid])
     if cid == "onb:mail":
-        content = handle_command("메일연결", discord_id, {}, base_url=base_url, **_get_deps())
-        return {"type": RESPONSE_MESSAGE, "data": {"content": content, "flags": FLAG_EPHEMERAL}}
-    return {"type": RESPONSE_MESSAGE, "data": {"content": "알 수 없는 버튼이에요.", "flags": FLAG_EPHEMERAL}}
+        return _ephemeral(handle_command("메일연결", discord_id, {}, base_url=base_url, **_get_deps()))
+    return _ephemeral("알 수 없는 버튼이에요.")
 
 
 def _run_deferred(job: dict) -> dict:

@@ -318,6 +318,51 @@ class Repo:
     def find_mail_link(self, key: str) -> dict | None:
         return self.table.get_item(Key={"PK": f"LINK#mail#{key}", "SK": "LINK"}).get("Item")
 
+    # ── 사용자 (백준 없이 시작하는 직무용) ──
+    def ensure_user(self, discord_id: str) -> str:
+        """디스코드 계정에 연결된 사용자가 없으면 만든다 (직무만 고르고 시작하는 경우)"""
+        uid = self.find_user_id_by_discord(discord_id)
+        if uid:
+            return uid
+        uid, now = str(uuid.uuid4()), _now()
+        try:
+            self.table.put_item(Item={"PK": f"LINK#discord#{discord_id}", "SK": "LINK", "userId": uid, "createdAt": now},
+                                ConditionExpression="attribute_not_exists(PK)")
+        except ClientError as e:
+            if not _conditional_failed(e):
+                raise
+            return self.find_user_id_by_discord(discord_id)
+        self.table.update_item(
+            Key={"PK": f"USER#{uid}", "SK": "PROFILE"},
+            UpdateExpression="SET userId = :u, discordId = :d, #tz = :tz, #plan = :plan, createdAt = :now",
+            ExpressionAttributeNames={"#tz": "timezone", "#plan": "plan"},
+            ExpressionAttributeValues={":u": uid, ":d": discord_id, ":tz": DEFAULT_TIMEZONE, ":plan": DEFAULT_PLAN,
+                                       ":now": now},
+        )
+        return uid
+
+    def set_job(self, user_id: str, job: str) -> None:
+        self.table.update_item(Key={"PK": f"USER#{user_id}", "SK": "PROFILE"},
+                               UpdateExpression="SET job = :j", ExpressionAttributeValues={":j": job})
+
+    def set_home_guild(self, user_id: str, guild_id: str) -> None:
+        """처음 등록한 서버 (허브 서버 사용자는 스터디에 참여하기 전까지 미션을 받지 않는다)"""
+        self.table.update_item(Key={"PK": f"USER#{user_id}", "SK": "PROFILE"},
+                               UpdateExpression="SET homeGuildId = if_not_exists(homeGuildId, :g)",
+                               ExpressionAttributeValues={":g": guild_id})
+
+    # ── 직무 면접 질문 (직무별 하루 1개) ──
+    def get_job_question(self, job: str, day: dt.date) -> dict | None:
+        item = self.table.get_item(Key={"PK": f"JOBQ#{job}", "SK": day.isoformat()}).get("Item")
+        return _plain(item["question"]) if item else None
+
+    def save_job_question(self, job: str, day: dt.date, question: dict) -> None:
+        self.table.put_item(Item={"PK": f"JOBQ#{job}", "SK": day.isoformat(), "question": question})
+
+    def recent_job_questions(self, job: str, limit: int = 20) -> list[str]:
+        res = self.table.query(KeyConditionExpression=Key("PK").eq(f"JOBQ#{job}"), ScanIndexForward=False, Limit=limit)
+        return [i["question"]["title"] for i in res.get("Items", [])][::-1]
+
     # ── 탈퇴 ──
     def delete_user(self, user_id: str, discord_id: str) -> int:
         """사용자의 모든 데이터를 지운다. 스터디장이 나가면 가장 먼저 가입한 사람이 스터디장이 된다.

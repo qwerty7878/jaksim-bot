@@ -39,7 +39,8 @@ def build_mission(client, profile: dict, day: dt.date, sql_problems: list[dict] 
             "verifier": algo_verifier,
             "status": "todo",
         }
-        for p in pick_algorithm(client, profile.get("solvedHandle") or profile["bojHandle"], base_level)
+        for p in (pick_algorithm(client, profile.get("solvedHandle") or profile["bojHandle"], base_level)
+                  if pack["algorithm"] and profile.get("bojHandle") else [])
     ]
 
     # SQL(프로그래머스)은 공개 API가 없어 깃허브 커밋으로만 확인할 수 있다 -> 깃허브 연결한 사람만
@@ -57,9 +58,14 @@ def build_mission(client, profile: dict, day: dt.date, sql_problems: list[dict] 
             "status": "todo",
         })
 
-    for q in interview_questions or []:  # 인성 · CS 기본 · CS 심화
-        items.append({"type": "interview", "source": "notion" if q["track"] == "cs_advanced" else "bank",
-                      **q, "label": q["track"], "verifier": "ai_grade", "status": "todo"})
+    track_on = {"personality": pack["personality"], "cs_basic": pack["cs_basic"],
+                "cs_advanced": pack["cs_advanced"], "job": pack["job_interview"]}
+    for q in interview_questions or []:  # 인성 · CS 기본 · CS 심화 · 직무 면접 (직무 팩에 켜진 것만)
+        if not track_on.get(q["track"], False):
+            continue
+        source = {"cs_advanced": "notion", "job": "ai"}.get(q["track"], "bank")
+        items.append({"type": "interview", "source": source, **q, "label": q["track"], "verifier": "ai_grade",
+                      "status": "todo"})
     return items
 
 

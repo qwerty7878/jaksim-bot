@@ -39,19 +39,23 @@ class Repo(TenancyFake):
         self.mission["items"] = items
 
 
-def test_view_steps_and_buttons():
+def test_view_job_first_and_boj_only_for_algorithm_jobs():
     v = onboarding_view(None)
-    assert not v["ready"] and [s["done"] for s in v["steps"]] == [False, False, False, False]
+    assert [s["id"] for s in v["steps"]] == ["job", "apply"] and not v["ready"]
     msg = onboarding_message(v)
-    ids = [c["custom_id"] for row in msg["components"] for c in row["components"]]
-    assert ids == ["onb:boj", "onb:refresh"] and msg["flags"] == 64  # 등록 전에는 목표·연동 버튼 없음
+    assert msg["components"][0]["components"][0]["custom_id"] == "onb:family" and msg["flags"] == 64
 
-    v = onboarding_view({"bojHandle": "hj", "baseLevel": 13, "goal": "frontend"})
-    assert v["ready"] and "프론트엔드" in v["steps"][1]["detail"]
-    msg = onboarding_message(v)
-    select = msg["components"][1]["components"][0]
-    assert select["type"] == 3 and [o["value"] for o in select["options"] if o["default"]] == ["frontend"]
-    assert "준비 완료" in msg["content"]
+    dev = onboarding_view({"userId": "u1", "job": "backend"})
+    assert [s["id"] for s in dev["steps"]] == ["job", "boj", "github", "apply"] and not dev["ready"]
+    assert [j["value"] for j in dev["jobs"]][:2] == ["backend", "frontend"]
+
+    mkt = onboarding_view({"userId": "u1", "job": "marketing"})
+    assert [s["id"] for s in mkt["steps"]] == ["job", "apply"] and mkt["ready"]  # 마케팅은 백준 없이 바로 준비 완료
+    ids = [c["custom_id"] for row in onboarding_message(mkt)["components"] for c in row["components"]]
+    assert "onb:boj" not in ids and "onb:github" not in ids and "onb:job" in ids
+
+    legacy = onboarding_view({"userId": "u1", "goal": "frontend", "bojHandle": "hj", "baseLevel": 13})
+    assert legacy["job"] == "frontend" and legacy["ready"]  # 예전 '목표' 값도 직무로 읽는다
 
 
 def _component(custom_id, values=None, monkeypatch=None, repo=None):
@@ -62,15 +66,18 @@ def _component(custom_id, values=None, monkeypatch=None, repo=None):
     return json.loads(res["body"])
 
 
-def test_buttons_modal_goal_and_guides(monkeypatch):
-    repo = Repo({"userId": "u1", "bojHandle": "hj", "baseLevel": 13})
+def test_buttons_family_job_and_guides(monkeypatch):
+    from fakes import HubRepoFake
+    repo = HubRepoFake()
+    body = _component("onb:family", ["biz"], monkeypatch, repo)
+    assert body["type"] == 7 and "onb:job" in json.dumps(body["data"]["components"])
+    body = _component("onb:job", ["marketing"], monkeypatch, repo)
+    uid = repo.links["42"]
+    assert body["type"] == 7 and repo.users[uid]["job"] == "marketing" and "마케팅" in body["data"]["content"]
     body = _component("onb:boj", monkeypatch=monkeypatch, repo=repo)
     assert body["type"] == 9 and body["data"]["custom_id"] == "onb:boj"
 
-    body = _component("onb:goal", ["frontend"], monkeypatch, repo)
-    assert body["type"] == 7 and repo.profile["goal"] == "frontend" and "프론트엔드" in body["data"]["content"]
-
-    body = _component("onb:github", monkeypatch=monkeypatch, repo=repo)
+    body = _component("onb:github", monkeypatch=monkeypatch, repo=Repo({"userId": "u1"}))
     assert body["type"] == 4 and body["data"]["flags"] == 64 and "/깃허브" in body["data"]["content"]
 
 
@@ -79,7 +86,7 @@ def test_start_command_is_immediate(monkeypatch):
     payload = {"type": 2, "application_id": "app", "token": "tok", "member": {"user": {"id": "42"}},
                "data": {"name": "시작", "options": []}}
     body = json.loads(H.handler(td._event(payload), td._Ctx())["body"])
-    assert body["type"] == 4 and "백준 아이디" in body["data"]["content"]
+    assert body["type"] == 4 and "직무" in body["data"]["content"]
 
 
 def test_boj_modal_is_deferred_and_edits_checklist(monkeypatch):
