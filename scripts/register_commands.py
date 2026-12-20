@@ -1,0 +1,107 @@
+"""슬래시 명령을 테스트 서버에 등록한다.
+
+서버(guild) 단위로 등록하면 즉시 반영된다. 전체(global) 등록은 반영이 느리니
+개발 중에는 서버 단위로 쓴다.
+
+필요한 환경변수:
+  DISCORD_APP_ID     디스코드 Developer Portal > General Information > Application ID
+  DISCORD_BOT_TOKEN  디스코드 Developer Portal > Bot > Token
+  DISCORD_GUILD_ID   테스트 서버 ID (디스코드 설정 > 고급 > 개발자 모드 켜고 서버 우클릭 > ID 복사)
+
+실행: python scripts/register_commands.py
+"""
+
+import json
+import os
+import urllib.request
+
+STRING = 3  # 디스코드 옵션 타입: 문자열
+
+COMMANDS = [
+    {"name": "ping", "description": "봇 연결 상태를 확인해요", "type": 1},
+    {
+        "name": "등록",
+        "description": "백준 아이디를 등록하고 문제 추천 기준을 정해요",
+        "type": 1,
+        "options": [
+            {
+                "name": "백준아이디",
+                "description": "solved.ac에 연동된 백준 아이디",
+                "type": STRING,
+                "required": True,
+            },
+            {
+                "name": "기준티어",
+                "description": "추천 기준 티어 (예: s3, g5). 비우면 solved.ac 티어를 써요",
+                "type": STRING,
+                "required": False,
+            },
+        ],
+    },
+    {
+        "name": "면접답변",
+        "description": "오늘의 면접 질문에 답하면 AI가 채점해요 (70점 이상 통과)",
+        "type": 1,
+        "options": [{
+            "name": "종류", "description": "어떤 질문에 답할지", "type": STRING, "required": True,
+            "choices": [
+                {"name": "🙋 인성", "value": "personality"},
+                {"name": "📘 CS 기본", "value": "cs_basic"},
+                {"name": "🚀 CS 심화", "value": "cs_advanced"},
+            ],
+        }],
+    },
+    {
+        "name": "깃허브",
+        "description": "백준허브 저장소를 연결해서 푼 문제를 자동으로 체크해요",
+        "type": 1,
+        "options": [
+            {
+                "name": "저장소",
+                "description": "아이디/저장소이름 또는 깃허브 주소 (예: qwerty7878/Algorithm)",
+                "type": STRING,
+                "required": True,
+            },
+        ],
+    },
+    {
+        "name": "스터디",
+        "description": "이 서버 스터디의 내 역할·인원을 보고, 스터디장은 알림 채널을 바꿔요",
+        "type": 1,
+        "options": [{
+            "name": "채널웹훅", "type": STRING, "required": False,
+            "description": "알림을 보낼 채널의 웹후크 주소 (스터디장·운영진만, '해제'로 기본 채널)",
+        }],
+    },
+    {
+        "name": "탈퇴",
+        "description": "내 기록을 모두 지우고 탈퇴해요 (되돌릴 수 없어요)",
+        "type": 1,
+        "options": [{"name": "확인", "description": "탈퇴라고 입력", "type": STRING, "required": True}],
+    },
+]
+
+
+def main() -> None:
+    app_id = os.environ["DISCORD_APP_ID"]
+    token = os.environ["DISCORD_BOT_TOKEN"]
+    guild_id = os.environ["DISCORD_GUILD_ID"]
+
+    url = f"https://discord.com/api/v10/applications/{app_id}/guilds/{guild_id}/commands"
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(COMMANDS).encode(),
+        method="PUT",
+        headers={
+            "Authorization": f"Bot {token}",
+            "Content-Type": "application/json",
+            "User-Agent": "daily-study-bot (https://github.com, 0.1)",
+        },
+    )
+    with urllib.request.urlopen(req) as res:
+        registered = json.loads(res.read())
+    print("등록된 명령:", ", ".join("/" + c["name"] for c in registered))
+
+
+if __name__ == "__main__":
+    main()
