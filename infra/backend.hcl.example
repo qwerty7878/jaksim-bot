@@ -1,0 +1,6 @@
+# cp backend.hcl.example backend.hcl 후 bucket 을 bootstrap 출력값으로 바꾼다
+bucket       = "daily-study-bot-tfstate-123456789012"
+key          = "daily-study-bot/prod.tfstate"
+region       = "ap-northeast-2"
+encrypt      = true
+use_lockfile = true # 두 곳에서 동시에 apply 하지 못하게 S3에 잠금 파일을 둔다
