@@ -302,6 +302,11 @@ def handler(event, context):
     if job == "weekly":
         from core.repo import Repo
         return weekly(Repo())
+    if job == "feed":
+        from channels.discord_bot import BotClient
+        from core import feed, review
+        from core.repo import Repo
+        return feed.run(Repo(), BotClient(), review.ask_ai)
     if job in ("evening", "judge"):
         from core.repo import Repo
         url = os.environ["DISCORD_WEBHOOK_URL"]

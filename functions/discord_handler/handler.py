@@ -297,6 +297,8 @@ def _component(interaction: dict, base_url: str, context=None) -> dict:
         if job_of(profile) and not (profile or {}).get("myRoomId"):
             _start_welcome(interaction, context)  # 예전에 직무를 고른 사람도 역할·방을 받게
         return {"type": RESPONSE_MESSAGE, "data": _onboarding(discord_id)}
+    if cid.startswith("feed:scrap:") and context is not None:
+        return _defer_job(interaction, "feed_scrap", context, item=cid.split(":", 2)[2])
     if cid in ("hub:find", "hub:findf"):
         from channels.hub import find_message
         family = value if cid == "hub:findf" and value in FAMILIES else (family_of(job_of(profile)) or "dev")
@@ -482,6 +484,16 @@ def _run_deferred(job: dict) -> dict:
                 _edit_original(job["application_id"], job["token"], _onboarding(job["discord_id"], note))
             except Exception as e:
                 print(json.dumps({"level": "warn", "welcome_member_edit": repr(e)}))
+        return {"ok": True}
+    if job.get("name") == "feed_scrap":
+        from core.feed import scrap_to_notion
+        try:
+            deps = _get_deps()
+            content = scrap_to_notion(deps["repo"], deps.get("notion"), job["discord_id"], job["item"])
+        except Exception as e:
+            print(json.dumps({"level": "error", "command": "feed_scrap", "error": repr(e)}))
+            content = "스크랩 중 문제가 생겼어요. 잠시 후 다시 눌러 주세요."
+        _edit_original(job["application_id"], job["token"], content)
         return {"ok": True}
     if job.get("name") == "onboard_boj":
         try:

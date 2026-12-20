@@ -147,3 +147,20 @@ resource "aws_scheduler_schedule" "weekly" {
     input    = jsonencode({ job = "weekly" })
   }
 }
+
+# ── 매일 07:40: 직군 라운지에 기술 블로그 새 글 (아침 미션 전에) ──
+resource "aws_scheduler_schedule" "feed" {
+  name                         = "${var.project}-feed"
+  schedule_expression          = "cron(40 7 * * ? *)"
+  schedule_expression_timezone = "Asia/Seoul"
+
+  flexible_time_window {
+    mode = "OFF"
+  }
+
+  target {
+    arn      = aws_lambda_function.scheduler_jobs.arn
+    role_arn = aws_iam_role.scheduler.arn
+    input    = jsonencode({ job = "feed" })
+  }
+}
