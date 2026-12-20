@@ -1,0 +1,104 @@
+"""스터디 분리 · 역할 · 한도 · 탈퇴 (실제 저장소 코드를 가짜 DynamoDB로 확인)"""
+import datetime as dt
+import os
+import sys
+
+import boto3
+import pytest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+
+moto = pytest.importorskip("moto")
+
+from core.commands import handle_command  # noqa: E402
+from core.tenancy import can, study_groups, webhook_for  # noqa: E402
+
+D = dt.date(2026, 12, 21)
+HOOK_A = "https://discord.com/api/webhooks/1/a"
+
+
+@pytest.fixture
+def repo(monkeypatch):
+    monkeypatch.setenv("AWS_DEFAULT_REGION", "ap-northeast-2")
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "test")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "test")
+    with moto.mock_aws():
+        boto3.client("dynamodb").create_table(
+            TableName="t", BillingMode="PAY_PER_REQUEST",
+            KeySchema=[{"AttributeName": "PK", "KeyType": "HASH"}, {"AttributeName": "SK", "KeyType": "RANGE"}],
+            AttributeDefinitions=[{"AttributeName": "PK", "AttributeType": "S"},
+                                  {"AttributeName": "SK", "AttributeType": "S"}])
+        from core.repo import Repo
+        yield Repo("t")
+
+
+class Solved:
+    def lookup_user(self, h):
+        return {"handle": h, "level": 13}
+
+
+def register(repo, discord_id, guild="G1"):
+    return handle_command("등록", discord_id, {"백준아이디": f"boj{discord_id}"}, repo, Solved(), guild_id=guild)
+
+
+def test_first_member_is_owner_and_defaults_are_set(repo):
+    assert "스터디장" in register(repo, "1")
+    assert "스터디원" in register(repo, "2")
+    assert "가입했어요" not in register(repo, "2")  # 다시 등록해도 중복 가입하지 않는다
+    uid = repo.find_user_id_by_discord("1")
+    p = repo.get_profile(uid)
+    assert p["timezone"] == "Asia/Seoul" and p["plan"] == "free" and p["primaryStudyId"]
+    assert len(repo.list_members(p["primaryStudyId"])) == 2
+
+
+def test_dm_registration_is_personal_mode(repo):
+    handle_command("등록", "9", {"백준아이디": "x"}, repo, Solved(), guild_id=None)
+    assert repo.list_studies() == []
+    assert "서버 안에서" in handle_command("스터디", "9", {}, repo, guild_id=None)
+
+
+def test_only_owner_or_admin_can_set_channel(repo):
+    register(repo, "1"), register(repo, "2")
+    assert "스터디장이나 운영진만" in handle_command("스터디", "2", {"채널웹훅": HOOK_A}, repo, guild_id="G1")
+    assert "웹훅 주소를 넣어" in handle_command("스터디", "1", {"채널웹훅": "http://evil"}, repo, guild_id="G1")
+    assert "✅" in handle_command("스터디", "1", {"채널웹훅": HOOK_A}, repo, guild_id="G1")
+    info = handle_command("스터디", "2", {}, repo, guild_id="G1")
+    assert "2명" in info and "전용 채널" in info and HOOK_A not in info
+    assert can("admin", "study.configure") and not can("member", "study.configure")
+
+
+def test_groups_keep_studies_apart(repo):
+    register(repo, "1", "G1"), register(repo, "2", "G2"), register(repo, "3", "G2")
+    handle_command("스터디", "1", {"채널웹훅": HOOK_A}, repo, guild_id="G1")
+    # 1번은 G2에도 가입하지만 미션은 처음 가입한 G1에만 간다
+    register(repo, "1", "G2")
+    groups = study_groups(repo, "https://default")
+    by_hook = {g["webhook"]: sorted(p["discordId"] for p in g["profiles"]) for g in groups}
+    assert by_hook == {HOOK_A: ["1"], "https://default": ["2", "3"]}
+    p1 = repo.get_profile(repo.find_user_id_by_discord("1"))
+    assert webhook_for(repo, p1, "https://default") == HOOK_A
+
+
+def test_ai_quota_stops_at_limit(repo):
+    assert [repo.consume_ai_quota("u", D, 2) for _ in range(3)] == [True, True, False]
+    assert repo.consume_ai_quota("u", D + dt.timedelta(days=1), 2)  # 날짜가 바뀌면 다시
+
+
+def test_claim_once(repo):
+    assert repo.claim_once("review#a#1") and not repo.claim_once("review#a#1")
+
+
+def test_leave_deletes_everything_and_passes_ownership(repo):
+    register(repo, "1"), register(repo, "2")
+    uid = repo.find_user_id_by_discord("1")
+    sid = repo.get_profile(uid)["primaryStudyId"]
+    repo.save_github_link(uid, "me/algo")
+    repo.save_mission(uid, D, [])
+    assert "확인" in handle_command("탈퇴", "1", {}, repo)  # 확인 문구 없으면 지우지 않는다
+    assert repo.find_user_id_by_discord("1")
+    assert "탈퇴를 마쳤어요" in handle_command("탈퇴", "1", {"확인": "탈퇴"}, repo)
+    assert repo.find_user_id_by_discord("1") is None and repo.get_profile(uid) is None
+    assert repo.get_mission(uid, D) is None and repo.find_github_link("me/algo") is None
+    members = repo.list_members(sid)
+    assert [m["role"] for m in members] == ["owner"]  # 남은 사람이 스터디장이 된다

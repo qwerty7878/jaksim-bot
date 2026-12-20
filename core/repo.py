@@ -1,0 +1,305 @@
+"""DynamoDB 저장소. 테이블 1개 (PK/SK).
+
+사용자는 자체 ID(UUID)로 저장하고, 디스코드 계정은 '연결 계정'으로 따로 둔다.
+  PK=LINK#discord#{디스코드ID}  SK=LINK      -> userId
+  PK=USER#{userId}              SK=PROFILE   -> 백준 아이디, 기준 티어 등
+  PK=USER#{userId}              SK=MISSION#{YYYY-MM-DD}  -> 미션 항목, 디스코드 메시지 ID
+  PK=LINK#github#{owner/repo}   SK=LINK      -> userId, 웹훅 비밀값
+
+스터디(테넌트): 디스코드 서버 1개 = 스터디 1개
+  PK=LINK#guild#{서버ID}        SK=LINK      -> studyId
+  PK=STUDY#{studyId}            SK=META      -> 서버 ID, 시간대, 요금제, 채널 웹훅
+  PK=STUDY#{studyId}            SK=MEMBER#{userId}  -> 역할(owner/admin/member), 가입일
+  PK=USER#{userId}              SK=STUDY#{studyId}  -> 내가 속한 스터디 (역방향 조회)
+
+운영용
+  PK=USER#{userId}              SK=USAGE#{YYYY-MM-DD}  -> 그날 AI 호출 수 (3일 뒤 자동 삭제)
+  PK=DEDUP#{키}                 SK=DEDUP     -> 한 번만 처리할 작업 표시 (7일 뒤 자동 삭제)
+"""
+
+import datetime as dt
+from decimal import Decimal
+import os
+import secrets
+import uuid
+
+import time
+
+import boto3
+from boto3.dynamodb.conditions import Attr, Key
+from botocore.exceptions import ClientError
+
+DEFAULT_TIMEZONE = "Asia/Seoul"
+DEFAULT_PLAN = "free"
+
+
+def _now() -> str:
+    return dt.datetime.now(dt.timezone.utc).isoformat()
+
+
+def _conditional_failed(e: ClientError) -> bool:
+    return e.response.get("Error", {}).get("Code") == "ConditionalCheckFailedException"
+
+
+def _plain(value):
+    """DynamoDB가 돌려주는 Decimal을 int/float로 바꾼다 (중첩 dict/list 포함)"""
+    if isinstance(value, Decimal):
+        return int(value) if value == value.to_integral_value() else float(value)
+    if isinstance(value, list):
+        return [_plain(v) for v in value]
+    if isinstance(value, dict):
+        return {k: _plain(v) for k, v in value.items()}
+    return value
+
+
+class Repo:
+    def __init__(self, table_name: str | None = None):
+        self.table = boto3.resource("dynamodb").Table(table_name or os.environ["TABLE_NAME"])
+
+    # ── 사용자 ──
+    def find_user_id_by_discord(self, discord_id: str) -> str | None:
+        item = self.table.get_item(Key={"PK": f"LINK#discord#{discord_id}", "SK": "LINK"}).get("Item")
+        return item["userId"] if item else None
+
+    def save_profile(self, discord_id: str, boj_handle: str, solved_handle: str, base_level: int, level_source: str) -> tuple[str, bool]:
+        """처음이면 사용자 생성, 있으면 프로필 갱신. (userId, 새로_만들었는지) 반환"""
+        user_id = self.find_user_id_by_discord(discord_id)
+        created = user_id is None
+        now = _now()
+
+        if created:
+            user_id = str(uuid.uuid4())
+            self.table.put_item(Item={
+                "PK": f"LINK#discord#{discord_id}", "SK": "LINK",
+                "userId": user_id, "createdAt": now,
+            })
+
+        # update_item: 다시 /등록 해도 연속 기록·깃허브 연결 같은 다른 값은 지우지 않는다
+        self.table.update_item(
+            Key={"PK": f"USER#{user_id}", "SK": "PROFILE"},
+            UpdateExpression=(
+                "SET userId = :u, discordId = :d, bojHandle = :b, solvedHandle = :s, "
+                "baseLevel = :l, levelSource = :src, updatedAt = :now, "
+                "#tz = if_not_exists(#tz, :tz), #plan = if_not_exists(#plan, :plan)"
+            ),
+            ExpressionAttributeNames={"#plan": "plan", "#tz": "timezone"},  # 둘 다 DynamoDB 예약어
+            ExpressionAttributeValues={
+                ":u": user_id, ":d": discord_id,
+                ":b": boj_handle,      # 백준 아이디 (문제 링크·깃허브 판정용)
+                ":s": solved_handle,   # solved.ac 핸들 (추천 검색용)
+                ":l": base_level, ":src": level_source,  # "solvedac" | "manual"
+                ":now": now,
+                ":tz": DEFAULT_TIMEZONE, ":plan": DEFAULT_PLAN,  # 처음 한 번만 넣고 이후엔 유지
+            },
+        )
+        return user_id, created
+
+    def get_profile(self, user_id: str) -> dict | None:
+        return _plain(self.table.get_item(Key={"PK": f"USER#{user_id}", "SK": "PROFILE"}).get("Item"))
+
+    # ── 깃허브 연결 ──
+    def save_github_link(self, user_id: str, repo: str) -> str:
+        """저장소를 사용자에 연결하고 웹훅 비밀값을 새로 만들어 돌려준다"""
+        secret = secrets.token_urlsafe(24)
+        self.table.put_item(Item={"PK": f"LINK#github#{repo}", "SK": "LINK", "userId": user_id, "secret": secret})
+        self.table.update_item(
+            Key={"PK": f"USER#{user_id}", "SK": "PROFILE"},
+            UpdateExpression="SET githubRepo = :r",
+            ExpressionAttributeValues={":r": repo},
+        )
+        return secret
+
+    def find_github_link(self, repo: str) -> dict | None:
+        return self.table.get_item(Key={"PK": f"LINK#github#{repo}", "SK": "LINK"}).get("Item")
+
+    def list_profiles(self) -> list[dict]:
+        # 사용자가 수십 명 수준이라 Scan으로 충분하다. 커지면 GSI로 바꾼다.
+        items, kwargs = [], {"FilterExpression": Attr("SK").eq("PROFILE")}
+        while True:
+            res = self.table.scan(**kwargs)
+            items.extend(res.get("Items", []))
+            if "LastEvaluatedKey" not in res:
+                return _plain(items)
+            kwargs["ExclusiveStartKey"] = res["LastEvaluatedKey"]
+
+    # ── 미션 ──
+    def save_mission(self, user_id: str, day: dt.date, items: list[dict]) -> None:
+        self.table.put_item(Item={
+            "PK": f"USER#{user_id}", "SK": f"MISSION#{day.isoformat()}",
+            "date": day.isoformat(),
+            "items": items,
+            "result": "pending",
+        })
+
+    def get_mission(self, user_id: str, day: dt.date) -> dict | None:
+        return _plain(self.table.get_item(Key={"PK": f"USER#{user_id}", "SK": f"MISSION#{day.isoformat()}"}).get("Item"))
+
+    def update_mission_items(self, user_id: str, day: dt.date, items: list[dict]) -> None:
+        self.table.update_item(
+            Key={"PK": f"USER#{user_id}", "SK": f"MISSION#{day.isoformat()}"},
+            UpdateExpression="SET #i = :i",
+            ExpressionAttributeNames={"#i": "items"},
+            ExpressionAttributeValues={":i": items},
+        )
+
+    def set_mission_result(self, user_id: str, day: dt.date, result: str, done: int, total: int) -> None:
+        self.table.update_item(
+            Key={"PK": f"USER#{user_id}", "SK": f"MISSION#{day.isoformat()}"},
+            UpdateExpression="SET #r = :r, doneCount = :d, totalCount = :t",
+            ExpressionAttributeNames={"#r": "result"},
+            ExpressionAttributeValues={":r": result, ":d": done, ":t": total},
+        )
+
+    def set_streak(self, user_id: str, streak: int, best: int, last_day: dt.date) -> None:
+        self.table.update_item(
+            Key={"PK": f"USER#{user_id}", "SK": "PROFILE"},
+            UpdateExpression="SET streak = :s, bestStreak = :b, streakDate = :d",
+            ExpressionAttributeValues={":s": streak, ":b": best, ":d": last_day.isoformat()},
+        )
+
+    def set_mission_message(self, user_id: str, day: dt.date, message_id: str) -> None:
+        self.table.update_item(
+            Key={"PK": f"USER#{user_id}", "SK": f"MISSION#{day.isoformat()}"},
+            UpdateExpression="SET messageId = :m",
+            ExpressionAttributeValues={":m": message_id},
+        )
+
+    # ── 스터디 (테넌트) ──
+    def get_study(self, study_id: str) -> dict | None:
+        return _plain(self.table.get_item(Key={"PK": f"STUDY#{study_id}", "SK": "META"}).get("Item"))
+
+    def get_study_by_guild(self, guild_id: str) -> dict | None:
+        link = self.table.get_item(Key={"PK": f"LINK#guild#{guild_id}", "SK": "LINK"}).get("Item")
+        return self.get_study(link["studyId"]) if link else None
+
+    def join_study_for_guild(self, guild_id: str, user_id: str) -> tuple[dict, str, bool]:
+        """서버의 스터디에 가입시킨다. 스터디가 없으면 만들고, 만든 사람이 스터디장이 된다.
+        (스터디, 내 역할, 이번에_새로_가입했는지) 반환"""
+        study = self.get_study_by_guild(guild_id)
+        if study is None:
+            study_id = str(uuid.uuid4())
+            try:
+                # 두 사람이 동시에 /등록 해도 스터디는 하나만 생기게 조건부로 만든다
+                self.table.put_item(Item={"PK": f"LINK#guild#{guild_id}", "SK": "LINK", "studyId": study_id},
+                                    ConditionExpression="attribute_not_exists(PK)")
+                study = {"PK": f"STUDY#{study_id}", "SK": "META", "studyId": study_id, "guildId": guild_id,
+                         "timezone": DEFAULT_TIMEZONE, "plan": DEFAULT_PLAN, "createdAt": _now()}
+                self.table.put_item(Item=study)
+            except ClientError as e:
+                if not _conditional_failed(e):
+                    raise
+                study = self.get_study_by_guild(guild_id)
+        study_id = study["studyId"]
+        member = self.get_membership(study_id, user_id)
+        if member:
+            return study, member["role"], False
+        role = "member" if self.list_members(study_id) else "owner"
+        self._put_membership(study_id, user_id, role)
+        return study, role, True
+
+    def _put_membership(self, study_id: str, user_id: str, role: str) -> None:
+        now = _now()
+        self.table.put_item(Item={"PK": f"STUDY#{study_id}", "SK": f"MEMBER#{user_id}",
+                                  "studyId": study_id, "userId": user_id, "role": role, "joinedAt": now})
+        self.table.put_item(Item={"PK": f"USER#{user_id}", "SK": f"STUDY#{study_id}",
+                                  "studyId": study_id, "role": role, "joinedAt": now})
+        # 처음 가입한 스터디가 미션을 받는 기본 스터디가 된다
+        self.table.update_item(
+            Key={"PK": f"USER#{user_id}", "SK": "PROFILE"},
+            UpdateExpression="SET primaryStudyId = if_not_exists(primaryStudyId, :s)",
+            ExpressionAttributeValues={":s": study_id},
+        )
+
+    def get_membership(self, study_id: str, user_id: str) -> dict | None:
+        return _plain(self.table.get_item(Key={"PK": f"STUDY#{study_id}", "SK": f"MEMBER#{user_id}"}).get("Item"))
+
+    def set_member_role(self, study_id: str, user_id: str, role: str) -> None:
+        for key in ({"PK": f"STUDY#{study_id}", "SK": f"MEMBER#{user_id}"},
+                    {"PK": f"USER#{user_id}", "SK": f"STUDY#{study_id}"}):
+            self.table.update_item(Key=key, UpdateExpression="SET #r = :r",
+                                   ExpressionAttributeNames={"#r": "role"}, ExpressionAttributeValues={":r": role})
+
+    def _query_all(self, pk: str, sk_prefix: str) -> list[dict]:
+        cond = Key("PK").eq(pk) & Key("SK").begins_with(sk_prefix) if sk_prefix else Key("PK").eq(pk)
+        items, kwargs = [], {"KeyConditionExpression": cond}
+        while True:
+            res = self.table.query(**kwargs)
+            items.extend(res.get("Items", []))
+            if "LastEvaluatedKey" not in res:
+                return _plain(items)
+            kwargs["ExclusiveStartKey"] = res["LastEvaluatedKey"]
+
+    def list_members(self, study_id: str) -> list[dict]:
+        return sorted(self._query_all(f"STUDY#{study_id}", "MEMBER#"), key=lambda m: m.get("joinedAt", ""))
+
+    def list_user_studies(self, user_id: str) -> list[dict]:
+        return self._query_all(f"USER#{user_id}", "STUDY#")
+
+    def list_studies(self) -> list[dict]:
+        items, kwargs = [], {"FilterExpression": Attr("SK").eq("META") & Attr("PK").begins_with("STUDY#")}
+        while True:
+            res = self.table.scan(**kwargs)
+            items.extend(res.get("Items", []))
+            if "LastEvaluatedKey" not in res:
+                return _plain(items)
+            kwargs["ExclusiveStartKey"] = res["LastEvaluatedKey"]
+
+    def set_study_webhook(self, study_id: str, webhook_url: str | None) -> None:
+        if webhook_url:
+            self.table.update_item(Key={"PK": f"STUDY#{study_id}", "SK": "META"},
+                                   UpdateExpression="SET webhookUrl = :w", ExpressionAttributeValues={":w": webhook_url})
+        else:
+            self.table.update_item(Key={"PK": f"STUDY#{study_id}", "SK": "META"}, UpdateExpression="REMOVE webhookUrl")
+
+    # ── 사용 한도 · 중복 방지 ──
+    def consume_ai_quota(self, user_id: str, day: dt.date, limit: int) -> bool:
+        """오늘 AI 호출 수를 1 올린다. 한도를 넘으면 올리지 않고 False"""
+        try:
+            self.table.update_item(
+                Key={"PK": f"USER#{user_id}", "SK": f"USAGE#{day.isoformat()}"},
+                UpdateExpression="ADD aiCalls :one SET #t = if_not_exists(#t, :ttl)",
+                ConditionExpression="attribute_not_exists(aiCalls) OR aiCalls < :lim",
+                ExpressionAttributeNames={"#t": "ttl"},
+                ExpressionAttributeValues={":one": 1, ":lim": limit, ":ttl": int(time.time()) + 3 * 86400},
+            )
+            return True
+        except ClientError as e:
+            if _conditional_failed(e):
+                return False
+            raise
+
+    def claim_once(self, key: str, ttl_days: int = 7) -> bool:
+        """처음 부르면 True, 같은 키로 다시 부르면 False (재시도·중복 전달 방지)"""
+        try:
+            self.table.put_item(Item={"PK": f"DEDUP#{key}", "SK": "DEDUP", "ttl": int(time.time()) + ttl_days * 86400},
+                                ConditionExpression="attribute_not_exists(PK)")
+            return True
+        except ClientError as e:
+            if _conditional_failed(e):
+                return False
+            raise
+
+    # ── 탈퇴 ──
+    def delete_user(self, user_id: str, discord_id: str) -> int:
+        """사용자의 모든 데이터를 지운다. 스터디장이 나가면 가장 먼저 가입한 사람이 스터디장이 된다.
+        지운 항목 수 반환"""
+        deleted = 0
+        profile = self.get_profile(user_id) or {}
+        for st in self.list_user_studies(user_id):
+            sid = st["studyId"]
+            self.table.delete_item(Key={"PK": f"STUDY#{sid}", "SK": f"MEMBER#{user_id}"})
+            deleted += 1
+            if st.get("role") == "owner":
+                rest = self.list_members(sid)
+                if rest and not any(m["role"] == "owner" for m in rest):
+                    self.set_member_role(sid, rest[0]["userId"], "owner")
+        if profile.get("githubRepo"):
+            link = self.find_github_link(profile["githubRepo"])
+            if link and link.get("userId") == user_id:
+                self.table.delete_item(Key={"PK": f"LINK#github#{profile['githubRepo']}", "SK": "LINK"})
+                deleted += 1
+        for item in self._query_all(f"USER#{user_id}", ""):
+            self.table.delete_item(Key={"PK": item["PK"], "SK": item["SK"]})
+            deleted += 1
+        self.table.delete_item(Key={"PK": f"LINK#discord#{discord_id}", "SK": "LINK"})
+        return deleted + 1
