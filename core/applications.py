@@ -61,8 +61,9 @@ def d_day(deadline: dt.date, day: dt.date) -> str:
 def deadline_items(apps: list[dict], day: dt.date, within: int = MISSION_DAYS) -> list[dict]:
     soon = [a for a in apps if not a["submitted"] and a["deadline"] and 0 <= (a["deadline"] - day).days <= within]
     soon.sort(key=lambda a: a["deadline"])
+    # 미션 메시지는 스터디 채널에 올라가므로 회사 이름은 넣지 않는다 (링크는 본인 노션에서만 열림)
     return [{"type": "apply", "kind": "deadline", "source": "notion", "id": a["pageId"], "url": a["url"],
-             "title": f"{a['company']} 지원서 제출", "deadline": a["deadline"].isoformat(),
+             "title": "지원서 제출", "company": a["company"], "deadline": a["deadline"].isoformat(),
              "verifier": "notion_submitted", "status": "todo"} for a in soon]
 
 
@@ -127,21 +128,21 @@ def sync_today(repo, notion, profile: dict, day: dt.date, now_iso: str) -> dict:
 
 # ── 브리핑 · /지원 ──
 def briefing(apps: list[dict], day: dt.date) -> list[str]:
-    """미션 아래에 붙는 한두 줄. 면접·코테·인적성 단계와 마감 지난 미제출만"""
-    lines = []
+    """미션 아래에 붙는 한 줄. 스터디 채널에 보이므로 회사 이름 없이 개수만 (자세히는 /지원)"""
+    parts = []
     soon = sorted([a for a in apps if not a["submitted"] and a["deadline"]
                    and MISSION_DAYS < (a["deadline"] - day).days <= DEADLINE_DAYS], key=lambda a: a["deadline"])
     if soon:
-        lines.append("📮 마감 임박: " + ", ".join(f"{a['company']} {d_day(a['deadline'], day)}" for a in soon[:4]))
+        parts.append(f"📮 마감 임박 {len(soon)}곳 ({d_day(soon[0]['deadline'], day)})")
     for stage in ("면접", "인적성", "코테"):
-        names = [a["company"] for a in apps if a["stage"] == stage and a["submitted"]]
-        if names:
-            lines.append(f"{STAGE_EMOJI[stage]} {stage} 진행 중: {', '.join(names[:4])}" + (" 외" if len(names) > 4 else ""))
-    missed = [a["company"] for a in apps if not a["submitted"] and a["deadline"] and a["deadline"] < day
-              and (day - a["deadline"]).days <= 7]
+        n = sum(1 for a in apps if a["stage"] == stage and a["submitted"])
+        if n:
+            parts.append(f"{STAGE_EMOJI[stage]} {stage} {n}곳")
+    missed = sum(1 for a in apps if not a["submitted"] and a["deadline"] and a["deadline"] < day
+                 and (day - a["deadline"]).days <= 7)
     if missed:
-        lines.append(f"⚠️ 마감 지난 미제출: {', '.join(missed[:3])} (노션에서 정리해 주세요)")
-    return lines
+        parts.append(f"⚠️ 마감 지난 미제출 {missed}곳")
+    return [" · ".join(parts) + " · 자세히는 `/지원`"] if parts else []
 
 
 def week_range(day: dt.date) -> tuple[dt.date, dt.date]:

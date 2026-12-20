@@ -57,12 +57,11 @@ def test_parse_and_db_id():
 def test_only_d1_and_dday_become_missions_and_rest_is_briefing():
     apps = [ap.parse_page(p) for p in PAGES]
     items = ap.deadline_items(apps, D)
-    assert [i["title"] for i in items] == ["토스 지원서 제출", "카카오 지원서 제출"]
+    assert [i["company"] for i in items] == ["토스", "카카오"]
+    assert all(i["title"] == "지원서 제출" for i in items)  # 채널에는 회사 이름을 보이지 않는다
     notes = ap.briefing(apps, D)
-    assert notes[0] == "📮 마감 임박: 네이버 D-3"
-    assert any("면접 진행 중: 아이티아이즈" in n for n in notes)
-    assert any("코테 진행 중: 교보문고" in n for n in notes)
-    assert any("옛날회사" in n for n in notes)
+    assert notes == ["📮 마감 임박 1곳 (D-3) · 🎤 면접 1곳 · 💻 코테 1곳 · ⚠️ 마감 지난 미제출 1곳 · 자세히는 `/지원`"]
+    assert not any(c in notes[0] for c in ("네이버", "아이티아이즈", "교보문고", "옛날회사"))
     assert ap.item_meta(items[0], D) == "📮 지원 · D-day"
 
 
@@ -131,7 +130,7 @@ def test_settings_and_status_commands(monkeypatch):
     notion.pages = [page("p1", "토스", deadline="2026-12-21", submitted=True)] + PAGES[1:]
     out = handle_command("지원", "42", {}, repo, notion=notion)
     assert "오늘 미션 1개를 완료로" in out and repo.saved_items[0]["status"] == "done"
-    assert repo.saved_notes and "네이버 D-3" in repo.saved_notes[0]
+    assert repo.saved_notes and "마감 임박 1곳 (D-3)" in repo.saved_notes[0]
 
 
 def test_not_shared_db_gives_connect_hint():
@@ -175,9 +174,10 @@ def test_morning_adds_apply_items_and_notes(monkeypatch):
     sched.morning(r, C(), "https://hook", send=lambda u, p: posts.append(p) or "M", interview_questions=[],
                   notion=Notion(PAGES))
     items, notes = r.saved
-    assert [i["title"] for i in items if i["type"] == "apply"] == ["토스 지원서 제출", "카카오 지원서 제출", "오늘 1곳 지원하기"]
+    assert [i["title"] for i in items if i["type"] == "apply"] == ["지원서 제출", "지원서 제출", "오늘 1곳 지원하기"]
     content = posts[0]["content"]
-    assert "📮 마감 임박: 네이버 D-3" in content and "📮 지원 · D-day" in content
+    assert "📮 마감 임박 1곳 (D-3)" in content and "📮 지원 · D-day" in content
+    assert "토스" not in content and "아이티아이즈" not in content  # 스터디 채널에 회사 이름 노출 금지
     # 진행 바는 전체 개수 기준 (면접 항목 때문에 개수가 덮어써지던 버그 회귀 방지)
     assert f"**0/{len(items)}**" in content
 
