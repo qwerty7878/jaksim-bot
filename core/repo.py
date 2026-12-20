@@ -354,6 +354,16 @@ class Repo:
         )
         return uid
 
+    def set_profile_fields(self, user_id: str, **fields) -> None:
+        """프로필의 간단한 값들 (예: notionScrapDbId, applyDateProp)"""
+        if not fields:
+            return
+        names = {f"#f{i}": k for i, k in enumerate(fields)}
+        values = {f":v{i}": v for i, v in enumerate(fields.values())}
+        self.table.update_item(Key={"PK": f"USER#{user_id}", "SK": "PROFILE"},
+                               UpdateExpression="SET " + ", ".join(f"#f{i} = :v{i}" for i in range(len(fields))),
+                               ExpressionAttributeNames=names, ExpressionAttributeValues=values)
+
     def set_settings(self, user_id: str, settings: dict) -> None:
         self.table.update_item(Key={"PK": f"USER#{user_id}", "SK": "PROFILE"},
                                UpdateExpression="SET settings = :s", ExpressionAttributeValues={":s": settings})

@@ -4,6 +4,12 @@
 class TenancyFake:
     ai_limit_override = None  # 숫자를 넣으면 그만큼만 AI 호출 허용
 
+    def set_profile_fields(self, uid, **fields):
+        if hasattr(self, "users") and uid in self.users:
+            self.users[uid].update(fields)
+        else:
+            self.profile.update(fields)
+
     def list_studies(self):
         return getattr(self, "_studies", [])
 
@@ -73,6 +79,9 @@ class HubRepoFake(TenancyFake):
 
     def set_job(self, uid, job):
         self.users[uid]["job"] = job
+
+    def set_profile_fields(self, uid, **fields):
+        self.users[uid].update(fields)
 
     def set_settings(self, uid, settings):
         self.users[uid]["settings"] = settings

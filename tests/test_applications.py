@@ -29,6 +29,14 @@ def page(pid, company, stage="서류", deadline=None, submitted=False, created="
 class Notion:
     def __init__(self, pages):
         self.pages = pages
+        self.made = []
+
+    def get_database(self, db):
+        return {"id": db, "parent": {"type": "page_id", "page_id": "PARENT"}}
+
+    def create_database(self, parent, title, props):
+        self.made.append((parent, title, sorted(props)))
+        return {"id": "scrap-db", "url": "https://notion.so/scrap"}
 
     def query_all(self, db):
         return self.pages

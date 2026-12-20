@@ -55,8 +55,10 @@ def build_mission(client, profile: dict, day: dt.date, sql_problems: list[dict] 
 
     for h in eff["habits"]:  # 기본 습관 (자정 판정에 포함)
         title = f"{HABITS[h]['label']}" + (f" ({eff['wakeTime']}까지)" if h == "wake" else "")
+        verifier = {"apply": "mail_or_proof",
+                    "scrap": "notion_or_proof" if profile.get("notionScrapDbId") else "proof_ai"}.get(h, "proof_ai")
         items.append({"type": "habit", "kind": h, "id": f"habit-{h}", "title": title,
-                      "verifier": "mail_or_proof" if h == "apply" else "proof_ai", "status": "todo"})
+                      "verifier": verifier, "status": "todo"})
     return items
 
 
@@ -94,7 +96,8 @@ def mission_view(discord_id: str, day: dt.date, items: list[dict], base_level: i
         elif it["type"] in ("habit", "scrap"):
             from core.settings import HABITS
             h = HABITS.get(it.get("kind") or "scrap")
-            how = "메일 자동 · `/인증`" if it.get("kind") == "apply" else "`/인증`"
+            how = {"mail_or_proof": "메일 자동 · `/인증`",
+                   "notion_or_proof": "노션 스크랩 자동 · `/인증`"}.get(it.get("verifier"), "`/인증`")
             rows.append({"text": it["title"], "meta": f"{h['emoji']} 습관 · {how}", "url": None,
                          "done": it.get("status") == "done"})
         elif it["type"] == "cert":

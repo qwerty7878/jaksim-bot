@@ -53,7 +53,19 @@ class NotionClient:
                 return out
             body["start_cursor"] = res["next_cursor"]
 
+    def get_database(self, database_id: str) -> dict:
+        return self._req("GET", f"/databases/{database_id}")
+
     # ── 쓰기 (통합에 '콘텐츠 삽입·업데이트' 권한이 있어야 한다) ──
+    def create_database(self, parent_page_id: str, title: str, properties: dict) -> dict:
+        return self._req("POST", "/databases", {"parent": {"type": "page_id", "page_id": parent_page_id},
+                                                "title": [{"type": "text", "text": {"content": title}}],
+                                                "properties": properties})
+
+    def update_database(self, database_id: str, properties: dict) -> dict:
+        """속성 추가 (이미 같은 이름·종류가 있으면 그대로)"""
+        return self._req("PATCH", f"/databases/{database_id}", {"properties": properties})
+
     def create_page(self, database_id: str, properties: dict) -> dict:
         return self._req("POST", "/pages", {"parent": {"database_id": database_id}, "properties": properties})
 

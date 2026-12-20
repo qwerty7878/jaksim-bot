@@ -44,6 +44,9 @@ def handle_command(name: str, discord_id: str, options: dict | None = None, repo
     if name == "확인":
         return _check_now(discord_id, repo, solvedac, notion)
 
+    if name == "스크랩설정":
+        return _scrap_settings(discord_id, options, repo, notion)
+
     if name == "자격증":
         return _certs(discord_id, options, repo)
 
@@ -138,6 +141,15 @@ def _apply_settings(discord_id: str, options: dict, repo, notion) -> str:
     parts = []
     if db:
         parts.append(f"지원 현황 DB를 연결했어요 (지원 {len(apps)}건 확인).")
+        profile = repo.get_profile(user_id) or {}
+        if not profile.get("notionScrapDbId"):  # 같은 페이지에 기사 스크랩 DB도 만들어 둔다 (실패해도 지원 연결은 유지)
+            from core.scrap import create_db
+            try:
+                made = create_db(notion, db)
+                repo.set_profile_fields(user_id, notionScrapDbId=made["id"])
+                parts.append(f"같은 페이지에 [📰 기사 스크랩]({made['url']}) DB도 만들었어요. 여기에 쓰면 스크랩 습관이 자동 체크돼요.")
+            except NotionError:
+                pass
     if goal is not None:
         parts.append(f"하루 지원 목표: **{goal}곳**" if goal else "하루 지원 목표를 껐어요.")
     return "✅ " + " ".join(parts) + "\n-# 마감 3일 안의 미제출 지원은 내일 아침 미션부터 들어가요. 노션에서 '제출 여부'를 체크하면 자동 완료돼요."
@@ -188,6 +200,44 @@ def _certs(discord_id: str, options: dict, repo) -> str:
     return "✅ 저장했어요.\n" + certs.list_text(updated, today_kst())
 
 
+def _scrap_settings(discord_id: str, options: dict, repo, notion) -> str:
+    from core.notion import NotionError, database_id_from
+    from core.scrap import MIN_OWN_TEXT, create_db
+    user_id = repo.find_user_id_by_discord(discord_id)
+    profile = repo.get_profile(user_id) if user_id else None
+    if not profile:
+        return "먼저 `/시작`으로 등록해 주세요."
+    if notion is None:
+        return "봇에 노션 연결이 아직 설정되지 않았어요. 운영자에게 알려 주세요."
+    raw = options.get("db주소")
+    try:
+        if raw:
+            db = database_id_from(str(raw))
+            if not db:
+                return "노션 DB 주소를 확인해 주세요. DB 페이지에서 `링크 복사`한 주소를 그대로 넣으면 돼요."
+            notion.get_database(db)  # 볼 수 있는지 확인
+            url = None
+        else:
+            if not profile.get("notionApplyDbId"):
+                return ("스크랩 DB는 지원 현황 DB와 같은 페이지에 만들어요. 먼저 `/지원설정 db주소:<링크>`로 연결하거나, "
+                        "이미 쓰는 스크랩 DB가 있으면 `/스크랩설정 db주소:<링크>`로 넣어 주세요.")
+            made = create_db(notion, profile["notionApplyDbId"])
+            db, url = made["id"], made["url"]
+    except NotionError as e:
+        if e.code == "not_shared":
+            return "봇이 그 DB를 볼 수 없어요. 노션 DB 페이지 오른쪽 위 `···` → `연결` → 봇 통합을 추가해 주세요."
+        if e.code == "forbidden":
+            return "노션 통합에 '콘텐츠 삽입' 권한이 꺼져 있어요. 통합 설정의 기능에서 켜 주세요."
+        if e.code == "no_parent_page":
+            return "지원 현황 DB가 페이지 안에 있지 않아서 옆에 만들 수 없어요. 스크랩 DB를 직접 만들고 `db주소`로 넣어 주세요."
+        return f"노션을 처리하지 못했어요 ({e.code}). 잠시 후 다시 시도해 주세요."
+    repo.set_profile_fields(user_id, notionScrapDbId=db)
+    head = f"✅ [📰 기사 스크랩]({url}) DB를 만들었어요." if url else "✅ 기사 스크랩 DB를 연결했어요."
+    return (f"{head}\n새 페이지에 **기사 링크**와 **요약·내 생각 {MIN_OWN_TEXT}자 이상**을 쓰면 "
+            "밤 10시 · 자정 판정 때 스크랩 습관이 자동 체크돼요. 바로 반영하려면 `/확인`.\n"
+            "-# 내일 아침 미션부터 '노션 스크랩 자동'으로 표시돼요.")
+
+
 def _check_now(discord_id: str, repo, solvedac, notion) -> str:
     """지금 바로 solved.ac·노션을 다시 확인 (깃허브 커밋은 원래 바로 반영된다)"""
     import datetime as dt
@@ -202,6 +252,15 @@ def _check_now(discord_id: str, repo, solvedac, notion) -> str:
     if not mission:
         return "오늘 미션이 아직 없어요. 아침 8시에 만들어져요."
     newly = sync_solved(repo, solvedac, profile, day, now)
+    scrap_reason = None
+    if profile.get("notionScrapDbId") and notion is not None:
+        from core.notion import NotionError
+        from core.scrap import sync_scrap
+        try:
+            res = sync_scrap(repo, notion, profile, day, now)
+            newly, scrap_reason = newly + res["newly"], res["reason"]
+        except NotionError:
+            pass
     if profile.get("notionApplyDbId") and notion is not None:
         from core.applications import sync_today
         from core.notion import NotionError
@@ -212,7 +271,9 @@ def _check_now(discord_id: str, repo, solvedac, notion) -> str:
     mission = repo.get_mission(user_id, day)
     done = sum(1 for it in mission["items"] if it.get("status") == "done")
     head = f"✅ 새로 {newly}개를 완료로 바꿨어요." if newly else "새로 완료된 항목은 없어요."
-    return f"{head} 오늘 미션 **{done}/{len(mission['items'])}**\n-# solved.ac는 채점 후 반영까지 몇 분 걸릴 수 있어요."
+    tip = f"\n📰 스크랩 아직: {scrap_reason}" if scrap_reason else ""
+    return (f"{head} 오늘 미션 **{done}/{len(mission['items'])}**{tip}\n"
+            "-# solved.ac는 채점 후 반영까지 몇 분 걸릴 수 있어요.")
 
 
 def _mail_connect(discord_id: str, repo, base_url: str | None) -> str:

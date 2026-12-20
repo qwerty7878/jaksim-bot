@@ -136,6 +136,15 @@ COMMANDS = [
              "required": False, "min_value": 0, "max_value": 5},
         ],
     },
+    {
+        "name": "스크랩설정",
+        "description": "노션 기사 스크랩 DB를 만들거나 연결해요 (쓰면 스크랩 습관 자동 체크)",
+        "type": 1,
+        "options": [
+            {"name": "db주소", "description": "이미 쓰는 스크랩 DB 링크 (비우면 지원 현황 옆에 새로 만들어요)",
+             "type": STRING, "required": False},
+        ],
+    },
 ]
 
 

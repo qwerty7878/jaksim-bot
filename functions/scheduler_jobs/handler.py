@@ -59,6 +59,18 @@ def sync_applies(repo, notion, profile: dict, day: dt.date) -> None:
         print(json.dumps({"level": "error", "user": profile["userId"], "notion_sync": e.code}))
 
 
+def sync_scrap_for(repo, notion, profile: dict, day: dt.date) -> None:
+    """노션 기사 스크랩 DB에 오늘 쓴 글이 있으면 스크랩 습관 완료"""
+    if not profile.get("notionScrapDbId") or notion is None:
+        return
+    from core.notion import NotionError
+    from core.scrap import sync_scrap
+    try:
+        sync_scrap(repo, notion, profile, day, dt.datetime.now(KST).isoformat())
+    except NotionError as e:
+        print(json.dumps({"level": "error", "user": profile["userId"], "notion_scrap": e.code}))
+
+
 def sync_solved_for(repo, client, profile: dict, day: dt.date) -> None:
     """깃허브 없이 solved.ac로 확인하는 사람: 리마인드·판정 전에 다시 확인"""
     if profile.get("githubRepo") or client is None:
@@ -161,6 +173,7 @@ def evening(repo, webhook_url: str, now: dt.datetime | None = None, send=discord
     for group in study_groups(repo, webhook_url):
         for profile in group["profiles"]:
             sync_applies(repo, notion, profile, day)
+            sync_scrap_for(repo, notion, profile, day)
             sync_solved_for(repo, solved, profile, day)
             mission = repo.get_mission(profile["userId"], day)
             view = remind_view(profile["discordId"], (mission or {}).get("items") or [], hours_left)
@@ -182,6 +195,7 @@ def judge(repo, webhook_url: str, day: dt.date | None = None, send=discord.post,
         rows = []
         for profile in group["profiles"]:
             sync_applies(repo, notion, profile, day)  # 밤 11시에 제출한 것도 반영
+            sync_scrap_for(repo, notion, profile, day)
             sync_solved_for(repo, solved, profile, day)
             mission = repo.get_mission(profile["userId"], day)
             if not mission:
