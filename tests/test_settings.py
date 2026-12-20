@@ -68,24 +68,57 @@ def test_find_item_walks_through_same_track():
     assert interview.find_item(m, "cs_basic")["id"] == 2
 
 
-def test_certs_notes_and_mission_items():
-    c = certs.upsert([], "정보보안기사", D + dt.timedelta(days=10), D + dt.timedelta(days=1))
-    assert certs.notes(c, D) == ["📜 정보보안기사 D-10 · 🗓️ 정보보안기사 접수 내일 시작"]
+def test_certs_custom_notes_and_mission_items():
+    c = certs.upsert([], certs.custom("정보보안기사", D + dt.timedelta(days=10), D + dt.timedelta(days=1)))
+    assert certs.notes(c, D) == ["📜 🗓️ 정보보안기사 접수 내일 시작"]
+    assert certs.notes(c, D + dt.timedelta(days=2)) == ["📜 정보보안기사 시험 D-8"]
     items = certs.mission_items(c, D)
-    assert items[0]["title"] == "정보보안기사 공부" and items[0]["dday"] == 10
+    assert items[0]["title"] == "정보보안기사 시험 공부" and items[0]["dday"] == 10
     assert certs.mission_items(c, D - dt.timedelta(days=10)) == []  # 20일 전은 아직
-    assert "⚠️ 정보보안기사 D-1" in certs.notes(c, D + dt.timedelta(days=9))[0]
-    v = mission_view("1", D, items)
-    assert "📜 D-10" in v["rows"][0]["meta"]
+    assert certs.notes(c, D + dt.timedelta(days=10)) == ["📜 ⚠️ 정보보안기사 시험 오늘"]
+    assert "📜 D-10" in mission_view("1", D, items)["rows"][0]["meta"]
+    old = [{"name": "ADsP", "examDate": "2027-01-10"}]  # 예전에 저장한 모양도 읽는다
+    assert certs.notes(old, D) == ["📜 ADsP 시험 D-20"]
+
+
+def test_gisa_preset_walks_through_reg_exam_result():
+    from core import certdata
+    sch = certdata.schedule("정보처리기사", None, D)
+    assert sch["name"] == "정보처리기사 2027 1회" and [e["label"] for e in sch["events"]] == \
+        ["필기 접수", "필기 시험", "필기 발표", "실기 접수", "실기 시험", "최종 발표"]
+    c = [{"name": sch["name"], "events": sch["events"], "site": sch["site"]}]
+    assert certs.notes(c, D) == ["📜 정보처리기사 2027 1회 필기 접수 D-28"]
+    assert certs.notes(c, dt.date(2027, 1, 17)) == ["📜 🗓️ 정보처리기사 2027 1회 필기 접수 내일 시작"]
+    assert certs.notes(c, dt.date(2027, 1, 21)) == ["📜 ⏰ 정보처리기사 2027 1회 필기 접수 오늘 마감"]
+    assert certs.notes(c, dt.date(2027, 2, 20)) == ["📜 정보처리기사 2027 1회 필기 시험 진행 중"]
+    assert certs.notes(c, dt.date(2027, 3, 10)) == ["📜 🎉 정보처리기사 2027 1회 필기 발표 오늘"]
+    # CBT 기간 안의 내 시험일로 디데이를 맞추면 공부 미션도 그 날 기준
+    assert certs.set_my_exam_date(c[0], dt.date(2027, 2, 20))
+    assert certs.mission_items(c, dt.date(2027, 2, 10))[0]["dday"] == 10
+    assert certs.notes(c, dt.date(2027, 2, 20)) == ["📜 ⚠️ 정보처리기사 2027 1회 필기 시험 오늘"]
+    assert certdata.schedule("정보처리기사", None, dt.date(2027, 1, 22))["round"] == 2  # 1회 접수가 끝나면 2회
+    assert certdata.schedule("정보처리기사", 3, D, practical_only=True)["events"][0]["label"] == "실기 접수"
+    assert certdata.schedule("한능검 기본", 82, D) is None  # 82회는 심화만
+    h = certdata.schedule("한능검 심화", None, D)
+    assert h["name"] == "한국사능력검정 심화 82회" and h["events"][1]["start"] == "2027-02-13"
+    assert certdata.schedule("정보처리기사", None, dt.date(2027, 8, 1)) is None  # 올해 회차가 다 지남
 
 
 def test_cert_command():
     repo = HubRepoFake()
     assert "등록한 자격증이 없어요" in handle_command("자격증", "42", {}, repo)
     assert "형식" in handle_command("자격증", "42", {"이름": "ADsP", "시험일": "내일"}, repo)
-    out = handle_command("자격증", "42", {"이름": "ADsP", "시험일": "2099-03-01"}, repo)
-    assert "저장했어요" in out and "ADsP" in out
+    out = handle_command("자격증", "42", {"이름": "ADsP", "시험일": "2099-03-01", "발표일": "2099-03-20"}, repo)
+    assert "저장했어요" in out and "발표 3.20" in out
     assert "지웠어요" in handle_command("자격증", "42", {"이름": "ADsP", "삭제": True}, repo)
+    out = handle_command("자격증", "42", {"종목": "정보처리기사", "회차": 1}, repo)
+    assert "정보처리기사 2027 1회" in out and "q-net" in out
+    uid = repo.links["42"]
+    assert len(repo.users[uid]["certs"][0]["events"]) == 6
+    out = handle_command("자격증", "42", {"이름": "정보처리기사 2027 1회", "시험일": "2027-02-20"}, repo)
+    assert "내 시험일" in out and repo.users[uid]["certs"][0]["events"][1]["mine"] == "2027-02-20"
+    assert "시험 기간 밖" in handle_command("자격증", "42", {"이름": "정보처리기사 2027 1회", "시험일": "2027-04-01"}, repo)
+    assert "가능한 회차" in handle_command("자격증", "42", {"종목": "한능검 기본", "회차": 82}, repo)
 
 
 def test_proof_marks_habit_and_cert_items():

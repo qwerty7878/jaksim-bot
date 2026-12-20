@@ -177,27 +177,50 @@ def _apply_status(discord_id: str, repo, notion) -> str:
 
 
 def _certs(discord_id: str, options: dict, repo) -> str:
-    from core import certs
+    from core import certdata, certs
     from core.mission import today_kst
     uid = repo.ensure_user(discord_id)
     profile = repo.get_profile(uid) or {}
-    current = list(profile.get("certs") or [])
+    current, day = list(profile.get("certs") or []), today_kst()
+    preset = options.get("종목")
+    if preset:
+        r = int(options["회차"]) if options.get("회차") is not None else None
+        sch = certdata.schedule(str(preset), r, day, bool(options.get("실기만")))
+        if not sch:
+            rounds = certdata.PRESETS.get(str(preset), (None, []))[1]
+            return (f"{preset} {r}회 일정이 없어요. 가능한 회차: {', '.join(map(str, rounds))}" if r is not None
+                    else f"{certdata.YEAR}년 {preset} 접수가 모두 끝났어요. 다음 해 일정은 공고되면 추가돼요.")
+        cert = {"name": sch["name"], "events": sch["events"], "site": sch["site"]}
+        if options.get("시험일"):
+            mine = certs.parse_date(str(options["시험일"]))
+            if not mine or not certs.set_my_exam_date(cert, mine):
+                return "시험일이 그 회차 시험 기간 안에 있지 않아요. 접수 내역의 날짜를 `2027-02-20` 형식으로 넣어 주세요."
+        updated = certs.upsert(current, cert)
+        repo.set_certs(uid, updated)
+        return "✅ 일정을 넣었어요.\n" + certs.list_text([cert], day)
     name = str(options.get("이름") or "").strip()
     if not name:
-        return certs.list_text(current, today_kst())
+        return certs.list_text(current, day)
+    found = next((c for c in current if c["name"] == name), None)
     if options.get("삭제"):
         left = [c for c in current if c["name"] != name]
         repo.set_certs(uid, left)
-        return f"🗑️ {name}을(를) 지웠어요." if len(left) < len(current) else f"{name}은(는) 등록돼 있지 않아요."
+        return f"🗑️ {name}을(를) 지웠어요." if found else f"{name}은(는) 등록돼 있지 않아요."
     exam = certs.parse_date(str(options.get("시험일") or ""))
     if not exam:
         return "시험일을 `2027-03-14` 형식으로 넣어 주세요."
-    if exam < today_kst():
+    if exam < day:
         return "이미 지난 날짜예요. 다음 시험일을 넣어 주세요."
+    if found and found.get("site"):  # 목록 시험: 기사 필기 같은 시험 기간 안에서 내 날짜만 바꾼다
+        if not certs.set_my_exam_date(found, exam):
+            return "그 날짜는 시험 기간 밖이에요. 회차를 바꾸려면 `종목`과 `회차`로 다시 넣어 주세요."
+        repo.set_certs(uid, current)
+        return "✅ 내 시험일로 디데이를 맞췄어요.\n" + certs.list_text([found], day)
     reg = certs.parse_date(str(options.get("접수시작") or "")) if options.get("접수시작") else None
-    updated = certs.upsert(current, name, exam, reg)
+    res = certs.parse_date(str(options.get("발표일") or "")) if options.get("발표일") else None
+    updated = certs.upsert(current, certs.custom(name, exam, reg, res))
     repo.set_certs(uid, updated)
-    return "✅ 저장했어요.\n" + certs.list_text(updated, today_kst())
+    return "✅ 저장했어요.\n" + certs.list_text([c for c in updated if c["name"] == name[:40]], day)
 
 
 def _scrap_settings(discord_id: str, options: dict, repo, notion) -> str:
