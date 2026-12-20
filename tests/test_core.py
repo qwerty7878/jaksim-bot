@@ -196,3 +196,43 @@ def test_frontend_pack_skips_sql_and_java_questions():
     for k in range(40):  # 40일치 CS 기본 질문 중 자바는 하나도 없어야 한다
         qs = interview.todays_questions(dt.date(2026, 12, 21) + dt.timedelta(days=k), None, ["자바", "Spring", "스프링"])
         assert all("자바" not in q["category"] for q in qs if q["track"] == "cs_basic")
+
+
+def test_has_solved_uses_random_problem(monkeypatch):
+    from core.solvedac import NO_MATCH, SolvedAcClient
+    calls = []
+
+    def fake_get(self, path, params=None, quiet_404=None):
+        calls.append((path, params["q"], quiet_404))
+        if params["q"].endswith("id:1000"):
+            return {"problemId": 1000}
+        raise SolvedAcError("not_found", '{"error":{"code":"NOT_FOUND","message":"%s"}}' % NO_MATCH)
+    monkeypatch.setattr(SolvedAcClient, "_get", fake_get)
+    c = SolvedAcClient("id", "secret")
+    assert c.has_solved("hj", 1000) is True and c.has_solved("hj", 2000) is False
+    assert calls[0] == ("/search/random-problem", "@hj id:1000", NO_MATCH)
+
+
+def _http_404(monkeypatch, body: str):
+    import io
+    import urllib.error
+    import urllib.request
+
+    def fake_urlopen(req, timeout=None):
+        raise urllib.error.HTTPError(req.full_url, 404, "Not Found", {}, io.BytesIO(body.encode()))
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+
+
+def test_has_solved_unsolved_404_is_quiet_false(monkeypatch, capsys):
+    from core.solvedac import SolvedAcClient
+    _http_404(monkeypatch, '{"error":{"code":"NOT_FOUND","message":"No problem matches the query."}}')
+    assert SolvedAcClient("id", "secret").has_solved("hj", 2000) is False
+    assert capsys.readouterr().out == ""  # 안 푼 문제는 정상 결과라 로그가 없다
+
+
+def test_has_solved_other_404_logs_warn_and_raises(monkeypatch, capsys):
+    from core.solvedac import SolvedAcClient
+    _http_404(monkeypatch, "404 Not Found")
+    with pytest.raises(SolvedAcError):
+        SolvedAcClient("id", "secret").has_solved("hj", 2000)
+    assert '"level": "warn"' in capsys.readouterr().out

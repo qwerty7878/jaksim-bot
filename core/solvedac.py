@@ -15,6 +15,7 @@ import urllib.request
 
 BASE = "https://solved.ac/api/v4"
 BOJ_OJ_ID = os.environ.get("SOLVEDAC_BOJ_OJ_ID", "boj")  # /api/v4/judges 로 확인한 백준의 ojId
+NO_MATCH = "No problem matches the query."  # random-problem에 맞는 문제가 없을 때 404 본문
 
 
 class SolvedAcError(Exception):
@@ -33,7 +34,7 @@ class SolvedAcClient:
         self.timeout = timeout
 
     # ── 공통 요청 ──
-    def _get(self, path: str, params: dict | None = None) -> dict:
+    def _get(self, path: str, params: dict | None = None, quiet_404: str | None = None) -> dict:
         url = f"{BASE}{path}"
         if params:
             url += "?" + urllib.parse.urlencode(params)
@@ -49,8 +50,9 @@ class SolvedAcClient:
         except urllib.error.HTTPError as e:
             body = e.read().decode("utf-8", "replace")[:300]
             code = {404: "not_found", 401: "unauthorized", 403: "unauthorized", 429: "rate_limited"}.get(e.code, f"http_{e.code}")
-            # 원인 파악용 로그 (비밀값은 찍지 않는다)
-            print(json.dumps({"level": "warn", "solvedac": path, "status": e.code, "body": body}, ensure_ascii=False))
+            # 원인 파악용 로그 (비밀값은 찍지 않는다). quiet_404 문구가 든 404는 정상 결과라 남기지 않는다
+            if not (quiet_404 and e.code == 404 and quiet_404 in body):
+                print(json.dumps({"level": "warn", "solvedac": path, "status": e.code, "body": body}, ensure_ascii=False))
             raise SolvedAcError(code, body) from e
         except (urllib.error.URLError, TimeoutError) as e:
             print(json.dumps({"level": "warn", "solvedac": path, "error": repr(e)}))
@@ -101,8 +103,14 @@ class SolvedAcClient:
 
     def has_solved(self, handle: str, problem_id: int) -> bool:
         """solved.ac 기준으로 그 사람이 이 문제를 맞혔는지 (깃허브 없이 자동 확인용)"""
-        data = self._get("/search/problem", {"q": f"@{handle} id:{int(problem_id)}"})
-        return int(data.get("count") or 0) > 0
+        # v4에는 /search/problem이 없어 조건에 맞는 문제가 있는지 random-problem으로 본다 (안 풀었으면 NO_MATCH 404)
+        try:
+            data = self._get("/search/random-problem", {"q": f"@{handle} id:{int(problem_id)}"}, quiet_404=NO_MATCH)
+        except SolvedAcError as e:
+            if e.code == "not_found" and NO_MATCH in e.detail:
+                return False
+            raise
+        return int(data.get("problemId") or 0) == int(problem_id)
 
     def analyze(self, query: str) -> list[dict]:
         """검색어 문법 진단 (검색은 하지 않음)"""
