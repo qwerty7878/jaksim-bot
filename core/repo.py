@@ -136,6 +136,10 @@ class Repo:
         self.table.update_item(Key={"PK": f"USER#{user_id}", "SK": f"MISSION#{day.isoformat()}"},
                                UpdateExpression="SET notes = :n", ExpressionAttributeValues={":n": notes})
 
+    def set_goal(self, user_id: str, goal: str) -> None:
+        self.table.update_item(Key={"PK": f"USER#{user_id}", "SK": "PROFILE"},
+                               UpdateExpression="SET goal = :g", ExpressionAttributeValues={":g": goal})
+
     def set_apply_settings(self, user_id: str, database_id: str | None, daily_goal: int | None) -> None:
         """노션 지원 현황 DB와 하루 지원 목표. None인 값은 그대로 둔다"""
         sets, values = [], {}

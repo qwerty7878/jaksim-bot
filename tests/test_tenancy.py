@@ -118,3 +118,10 @@ def test_mail_link_rotation_quota_attr_and_release(repo):
     assert repo.claim_once("mail#x")
     handle_command("탈퇴", "1", {"확인": "탈퇴"}, repo)
     assert repo.find_mail_link(k2) is None
+
+
+def test_set_goal_persists(repo):
+    register(repo, "1")
+    uid = repo.find_user_id_by_discord("1")
+    repo.set_goal(uid, "frontend")
+    assert repo.get_profile(uid)["goal"] == "frontend"

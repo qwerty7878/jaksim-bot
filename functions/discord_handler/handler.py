@@ -28,10 +28,13 @@ _VERIFY_KEY = VerifyKey(bytes.fromhex(os.environ["DISCORD_PUBLIC_KEY"]))
 
 PING = 1
 APPLICATION_COMMAND = 2
+MESSAGE_COMPONENT = 3  # 버튼·선택 메뉴
 MODAL_SUBMIT = 5
 RESPONSE_PONG = 1
 RESPONSE_MESSAGE = 4
 RESPONSE_DEFERRED = 5  # "봇이 생각 중…" 표시 후 나중에 내용을 채운다
+RESPONSE_DEFERRED_UPDATE = 6  # 버튼을 누른 메시지를 나중에 고친다
+RESPONSE_UPDATE = 7  # 버튼을 누른 메시지를 바로 고친다
 DISCORD_API = "https://discord.com/api/v10"
 IMMEDIATE_COMMANDS = {"ping"}  # 외부 호출이 없어 바로 답할 수 있는 명령
 FLAG_EPHEMERAL = 64  # 명령한 사람에게만 보이는 응답
@@ -62,11 +65,13 @@ def _invoke_async(function_name: str, payload: dict) -> None:
     )
 
 
-def _edit_original(application_id: str, token: str, content: str) -> None:
-    """'생각 중…' 메시지를 실제 결과로 바꾼다 (봇 토큰 불필요, 15분 안에만 가능)"""
+def _edit_original(application_id: str, token: str, content) -> None:
+    """'생각 중…' 메시지를 실제 결과로 바꾼다 (봇 토큰 불필요, 15분 안에만 가능). content: 문자열 또는 메시지 dict"""
+    body = {"content": content} if isinstance(content, str) else \
+        {k: v for k, v in content.items() if k not in ("flags",)}  # 수정할 때는 flags를 보낼 수 없다
     req = urllib.request.Request(
         f"{DISCORD_API}/webhooks/{application_id}/{token}/messages/@original",
-        data=json.dumps({"content": content}, ensure_ascii=False).encode(),
+        data=json.dumps(body, ensure_ascii=False).encode(),
         method="PATCH",
         headers={"Content-Type": "application/json", "User-Agent": "DiscordBot (daily-study-bot, 0.1)"},
     )
@@ -133,7 +138,59 @@ def _interview_modal(discord_id: str, track: str) -> dict:
     return interview_modal(track, TRACKS[track]["label"], question)
 
 
+def _onboarding(discord_id: str, note: str | None = None) -> dict:
+    from channels.discord import onboarding_message
+    from core.onboarding import onboarding_view
+    repo = _get_deps()["repo"]
+    uid = repo.find_user_id_by_discord(discord_id)
+    return onboarding_message(onboarding_view(repo.get_profile(uid) if uid else None, note))
+
+
+GUIDES = {
+    "onb:github": ("🐙 **깃허브 연결**\n백준허브로 풀이를 올리는 저장소를 알려 주세요: `/깃허브 저장소:아이디/저장소이름`\n"
+                   "-# 곧 버튼 한 번으로 바뀌어요 (GitHub App). 연결하면 AI 코드 리뷰와 SQL 미션이 추가돼요."),
+    "onb:notion": ("📒 **노션 지원 현황 연결**\n노션 지원 현황 DB의 링크를 복사해서 `/지원설정 db주소:<링크>`\n"
+                   "-# DB 페이지 `···` → `연결`에 봇 통합이 추가돼 있어야 해요. 곧 버튼 한 번으로 바뀌어요."),
+}
+
+
+def _component(interaction: dict, base_url: str) -> dict:
+    """/시작 메시지의 버튼·메뉴"""
+    data, discord_id = interaction.get("data", {}), _user_id(interaction)
+    cid = data.get("custom_id", "")
+    if cid == "onb:boj":
+        from channels.discord import onboarding_boj_modal
+        return onboarding_boj_modal()
+    if cid == "onb:refresh":
+        return {"type": RESPONSE_UPDATE, "data": _onboarding(discord_id)}
+    if cid == "onb:goal":
+        from core.packs import PACKS
+        goal = (data.get("values") or [""])[0]
+        repo = _get_deps()["repo"]
+        uid = repo.find_user_id_by_discord(discord_id)
+        note = None
+        if uid and goal in PACKS:
+            repo.set_goal(uid, goal)
+            note = f"🎯 목표를 **{PACKS[goal]['label']}**(으)로 정했어요."
+        return {"type": RESPONSE_UPDATE, "data": _onboarding(discord_id, note)}
+    if cid in GUIDES:
+        return {"type": RESPONSE_MESSAGE, "data": {"content": GUIDES[cid], "flags": FLAG_EPHEMERAL}}
+    if cid == "onb:mail":
+        content = handle_command("메일연결", discord_id, {}, base_url=base_url, **_get_deps())
+        return {"type": RESPONSE_MESSAGE, "data": {"content": content, "flags": FLAG_EPHEMERAL}}
+    return {"type": RESPONSE_MESSAGE, "data": {"content": "알 수 없는 버튼이에요.", "flags": FLAG_EPHEMERAL}}
+
+
 def _run_deferred(job: dict) -> dict:
+    if job.get("name") == "onboard_boj":
+        try:
+            note = handle_command("등록", job["discord_id"], job["options"], guild_id=job.get("guild_id"), **_get_deps())
+            payload = _onboarding(job["discord_id"], note)
+        except Exception as e:
+            print(json.dumps({"level": "error", "command": "onboard_boj", "error": repr(e)}))
+            payload = "등록 중 문제가 생겼어요. `/시작`을 다시 입력해 주세요."
+        _edit_original(job["application_id"], job["token"], payload)
+        return {"ok": True}
     if job.get("name") == "interview_submit":
         try:
             content = _run_interview_submit(job)
@@ -385,10 +442,23 @@ def handler(event, context):
 
     base_url = f"https://{(event.get('requestContext') or {}).get('domainName', '')}"
 
+    if interaction.get("type") == MESSAGE_COMPONENT:
+        return _response(200, _component(interaction, base_url))
+
     if interaction.get("type") == MODAL_SUBMIT:
         data = interaction.get("data", {})
         values = {c["custom_id"]: c.get("value", "") for row in data.get("components", [])
                   for c in row.get("components", [])}
+        if data.get("custom_id") == "onb:boj":  # solved.ac 조회가 있어 '나중에 고치기'로 답한다
+            options = {"백준아이디": values.get("boj", "").strip()}
+            if values.get("tier", "").strip():
+                options["기준티어"] = values["tier"].strip()
+            _invoke_async(context.function_name, {"deferred": {
+                "name": "onboard_boj", "discord_id": _user_id(interaction), "options": options,
+                "guild_id": interaction.get("guild_id"),
+                "application_id": interaction["application_id"], "token": interaction["token"],
+            }})
+            return _response(200, {"type": RESPONSE_DEFERRED_UPDATE})
         values["track"] = data.get("custom_id", "").split(":", 1)[-1]  # "interview:cs_basic"
         _invoke_async(context.function_name, {"deferred": {
             "name": "interview_submit", "discord_id": _user_id(interaction), "options": values,
@@ -399,6 +469,8 @@ def handler(event, context):
     if interaction.get("type") == APPLICATION_COMMAND:
         data = interaction.get("data", {})
         name = data.get("name", "")
+        if name == "시작":  # 저장소 조회만 해서 바로 답할 수 있다
+            return _response(200, {"type": RESPONSE_MESSAGE, "data": _onboarding(_user_id(interaction))})
         if name == "면접답변":  # 입력 창은 3초 안에 바로 띄워야 해서 즉시 응답
             opts = {o["name"]: o.get("value") for o in data.get("options", [])}
             track = opts.get("종류") or "cs_basic"

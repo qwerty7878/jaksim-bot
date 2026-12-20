@@ -63,17 +63,20 @@ def notion_reference(client, page_id: str) -> tuple[list[str], list[str]]:
     return summary, followups
 
 
-def todays_questions(day: dt.date, notion_questions: list[dict] | None = None) -> list[dict]:
-    """오늘의 3문제 (CS 심화는 노션 목록이 있을 때만)"""
+def todays_questions(day: dt.date, notion_questions: list[dict] | None = None,
+                     cs_exclude: list[str] | tuple = ()) -> list[dict]:
+    """오늘의 3문제 (CS 심화는 노션 목록이 있을 때만). cs_exclude: 목표에 맞지 않는 CS 분야 (예: 프론트엔드는 자바 제외)"""
+    keep = lambda q: not any(k in (q.get("category") or "") for k in cs_exclude)  # noqa: E731
     out = []
     for track in TRACK_ORDER:
         if track == "cs_advanced":
-            q = pick(notion_questions or [], day)
+            q = pick([x for x in (notion_questions or []) if keep(x)], day)
             if q:
                 out.append({"track": track, "id": q["id"], "title": q["title"], "category": q.get("category", ""),
                             "pageId": q["pageId"]})
         else:
-            q = pick(load_bank(track), day)
+            bank = load_bank(track)
+            q = pick([x for x in bank if keep(x)] if track == "cs_basic" else bank, day)
             if q:
                 out.append({"track": track, "id": q["id"], "title": q["title"], "category": q.get("category", "")})
     return out

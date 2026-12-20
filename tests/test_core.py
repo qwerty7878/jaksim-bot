@@ -186,3 +186,13 @@ def test_mission_without_github_uses_solvedac_and_skips_sql():
     profile = {"bojHandle": "hj", "baseLevel": 8, "discordId": "42"}
     items = build_mission(FakeSolvedAc(), profile, dt.date(2026, 12, 19), [{"id": 1, "title": "s"}])
     assert all(i["verifier"] == "solvedac" for i in items) and not any(i["type"] == "sql" for i in items)
+
+
+def test_frontend_pack_skips_sql_and_java_questions():
+    from core import interview
+    profile = {"bojHandle": "hj", "baseLevel": 8, "goal": "frontend", "githubRepo": "hj/a"}
+    items = build_mission(FakeSolvedAc(), profile, dt.date(2026, 12, 19), [{"id": 1, "title": "s"}])
+    assert not any(i["type"] == "sql" for i in items)
+    for k in range(40):  # 40일치 CS 기본 질문 중 자바는 하나도 없어야 한다
+        qs = interview.todays_questions(dt.date(2026, 12, 21) + dt.timedelta(days=k), None, ["자바", "Spring", "스프링"])
+        assert all("자바" not in q["category"] for q in qs if q["track"] == "cs_basic")

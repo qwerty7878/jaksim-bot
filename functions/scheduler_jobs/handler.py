@@ -75,18 +75,24 @@ def get_solvedac():
         return None
 
 
-def todays_interview_questions(day: dt.date) -> list[dict]:
-    """오늘의 면접 질문 (인성 · CS 기본 · CS 심화). CS 심화는 노션 설정이 있을 때만"""
-    from core import interview
-    notion_qs = None
+def load_notion_cs() -> list[dict] | None:
+    """노션 '매일메일' CS 질문 목록. 노션 설정이 없거나 실패하면 None (CS 심화만 빠진다)"""
     db = os.environ.get("NOTION_CS_DB_ID")
-    if db and os.environ.get("NOTION_TOKEN"):
-        from core.notion import NotionClient, NotionError
-        try:
-            notion_qs = interview.load_notion_questions(NotionClient(), db)
-        except NotionError as e:
-            print(json.dumps({"level": "error", "notion": e.code}))
-    return interview.todays_questions(day, notion_qs)
+    if not (db and os.environ.get("NOTION_TOKEN")):
+        return None
+    from core import interview
+    from core.notion import NotionClient, NotionError
+    try:
+        return interview.load_notion_questions(NotionClient(), db)
+    except NotionError as e:
+        print(json.dumps({"level": "error", "notion": e.code}))
+        return None
+
+
+def todays_interview_questions(day: dt.date, notion_qs: list[dict] | None = None, cs_exclude=()) -> list[dict]:
+    """오늘의 면접 질문 (인성 · CS 기본 · CS 심화). 목표에 맞지 않는 CS 분야는 뺀다"""
+    from core import interview
+    return interview.todays_questions(day, notion_qs, cs_exclude)
 
 
 def morning(repo, client, webhook_url: str, force: bool = False, send=discord.post, interview_questions="auto",
@@ -95,8 +101,9 @@ def morning(repo, client, webhook_url: str, force: bool = False, send=discord.po
     notion = get_notion() if notion == "auto" else notion
     apply_cache: dict = {}
     sql_problems = load_sql_problems()
-    if interview_questions == "auto":
-        interview_questions = todays_interview_questions(day)
+    fixed_questions = None if interview_questions == "auto" else interview_questions
+    notion_qs = load_notion_cs() if fixed_questions is None else None
+    by_pack: dict = {}
     sent, skipped, failed = 0, 0, []
 
     for group in study_groups(repo, webhook_url):
@@ -106,7 +113,15 @@ def morning(repo, client, webhook_url: str, force: bool = False, send=discord.po
             if not force and repo.get_mission(user_id, day):
                 skipped += 1
                 continue
-            items = build_mission(client, profile, day, sql_problems, interview_questions)
+            from core.packs import pack_id, pack_of
+            if fixed_questions is not None:
+                questions = fixed_questions
+            else:  # 목표(팩)마다 맞지 않는 CS 분야를 뺀 질문 (하루에 팩당 한 번만 계산)
+                pid = pack_id(profile)
+                if pid not in by_pack:
+                    by_pack[pid] = todays_interview_questions(day, notion_qs, pack_of(profile)["cs_exclude"])
+                questions = by_pack[pid]
+            items = build_mission(client, profile, day, sql_problems, questions)
             extra_items, notes = apply_extras(notion, profile, day, apply_cache)
             items += extra_items
             repo.save_mission(user_id, day, items, notes)

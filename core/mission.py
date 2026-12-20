@@ -23,6 +23,8 @@ def programmers_url(problem_id: int) -> str:
 
 def build_mission(client, profile: dict, day: dt.date, sql_problems: list[dict] | None = None,
                   interview_questions: list[dict] | None = None) -> list[dict]:
+    from core.packs import pack_of
+    pack = pack_of(profile)
     base_level = int(profile.get("baseLevel") or DEFAULT_LEVEL)
     # 깃허브(백준허브)를 연결했으면 커밋으로, 아니면 solved.ac '맞은 문제'로 확인한다
     algo_verifier = "github_commit" if profile.get("githubRepo") else "solvedac"
@@ -42,7 +44,7 @@ def build_mission(client, profile: dict, day: dt.date, sql_problems: list[dict] 
 
     # SQL(프로그래머스)은 공개 API가 없어 깃허브 커밋으로만 확인할 수 있다 -> 깃허브 연결한 사람만
     sql = pick_sql(sql_problems if sql_problems is not None else load_sql_problems(), day) \
-        if profile.get("githubRepo") else None
+        if pack["sql"] and profile.get("githubRepo") else None
     if sql:
         items.append({
             "type": "sql",

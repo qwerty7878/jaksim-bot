@@ -35,6 +35,45 @@ def mission_message(view: dict) -> dict:
     }
 
 
+def onboarding_message(view: dict) -> dict:
+    """/시작 체크리스트 (나만 보이는 메시지 + 버튼·메뉴)"""
+    from core.packs import PACKS
+    lines = [f"## {view['title']}"]
+    if view.get("note"):
+        lines += [view["note"], ""]
+    for i, s in enumerate(view["steps"], 1):
+        mark = "✅" if s["done"] else "⬜"
+        lines.append(f"{mark} **{i}. {s['title']}** · {s['detail']}")
+    lines.append(f"-# {view['footer']}")
+
+    rows = [{"type": 1, "components": [
+        {"type": 2, "style": 2 if view["registered"] else 1, "custom_id": "onb:boj",
+         "label": "백준 아이디 바꾸기" if view["registered"] else "백준 아이디 입력", "emoji": {"name": "🧮"}},
+        {"type": 2, "style": 2, "custom_id": "onb:refresh", "label": "새로고침", "emoji": {"name": "🔄"}},
+    ]}]
+    if view["registered"]:
+        rows.append({"type": 1, "components": [{
+            "type": 3, "custom_id": "onb:goal", "placeholder": "목표를 골라 주세요",
+            "options": [{"label": p["label"], "value": k, "emoji": {"name": p["emoji"]},
+                         "default": view.get("goal") == k} for k, p in PACKS.items()],
+        }]})
+        rows.append({"type": 1, "components": [
+            {"type": 2, "style": 2, "custom_id": "onb:github", "label": "깃허브 연결", "emoji": {"name": "🐙"}},
+            {"type": 2, "style": 2, "custom_id": "onb:notion", "label": "노션 연결", "emoji": {"name": "📒"}},
+            {"type": 2, "style": 2, "custom_id": "onb:mail", "label": "지메일 연결", "emoji": {"name": "📧"}},
+        ]})
+    return {"content": "\n".join(lines), "components": rows, "flags": 64, "allowed_mentions": {"parse": []}}
+
+
+def onboarding_boj_modal() -> dict:
+    return {"type": 9, "data": {"custom_id": "onb:boj", "title": "백준 아이디", "components": [
+        {"type": 1, "components": [{"type": 4, "custom_id": "boj", "label": "백준 아이디", "style": 1,
+                                    "required": True, "max_length": 40, "placeholder": "예: annhj316"}]},
+        {"type": 1, "components": [{"type": 4, "custom_id": "tier", "label": "기준 티어 (비우면 solved.ac 기준)",
+                                    "style": 1, "required": False, "max_length": 10, "placeholder": "예: 실버2, G5"}]},
+    ]}}
+
+
 def remind_message(view: dict) -> dict:
     """밤 리마인드 (A안: 짧은 알림). 남은 문제만 링크로"""
     lines = [f"⏰ <@{view['mention']}> 오늘 미션 **{view['left']}개**가 남았어요 · 마감까지 {view['hours_left']}시간"]
