@@ -72,7 +72,7 @@ def time_left_text(now: dt.datetime) -> str:
 
 
 def mission_view(discord_id: str, day: dt.date, items: list[dict], base_level: int | None = None,
-                 now: dt.datetime | None = None, streak: int = 0) -> dict:
+                 now: dt.datetime | None = None, streak: int = 0, notes: list[str] | None = None) -> dict:
     """채널과 무관한 '미션 카드' 데이터. 디스코드·슬랙·앱이 각자 모양으로 그린다."""
     now = now or dt.datetime.now(KST)
     done = sum(1 for it in items if it.get("status") == "done")
@@ -84,10 +84,14 @@ def mission_view(discord_id: str, day: dt.date, items: list[dict], base_level: i
         elif it["type"] == "interview":
             from core.interview import TRACKS
             t = TRACKS.get(it.get("track"), {"emoji": "🎤", "label": "면접"})
-            done = it.get("status") == "done"
-            meta = f"{t['emoji']} {t['label']}" + (f" · {it['score']}점" if done and it.get("score") is not None
+            is_done = it.get("status") == "done"  # 'done'(완료 개수)을 덮어쓰지 않게 다른 이름을 쓴다
+            meta = f"{t['emoji']} {t['label']}" + (f" · {it['score']}점" if is_done and it.get("score") is not None
                                                   else " · `/면접답변`")
-            rows.append({"text": it["title"], "meta": meta, "url": None, "done": done})
+            rows.append({"text": it["title"], "meta": meta, "url": None, "done": is_done})
+        elif it["type"] == "apply":
+            from core.applications import item_meta
+            rows.append({"text": it["title"], "meta": item_meta(it, day), "url": it.get("url"),
+                         "done": it.get("status") == "done"})
         elif it["type"] == "sql":
             rows.append({"text": it["title"], "meta": f"SQL Lv{it['level']}" if it.get("level") else "SQL",
                          "url": programmers_url(it["id"]), "done": it.get("status") == "done"})
@@ -101,6 +105,7 @@ def mission_view(discord_id: str, day: dt.date, items: list[dict], base_level: i
         "rows": rows,
         "empty": None if items else "오늘은 추천할 문제를 찾지 못했어요. `/등록`으로 백준 아이디와 기준 티어를 확인해 주세요.",
         "streak": streak,
+        "notes": list(notes or []),  # 미션은 아니지만 알려 줄 것 (예: 면접 진행 중인 회사)
         "footer": "백준허브로 제출하면 자동 체크 · 면접 질문은 `/면접답변`으로 답하면 AI가 채점해요" + (f" · 추천 기준 {level_to_korean(base_level)}" if base_level else ""),
     }
 

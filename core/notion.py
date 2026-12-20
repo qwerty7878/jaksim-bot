@@ -77,7 +77,23 @@ def prop_value(page: dict, name: str):
         return (p.get("select") or {}).get("name")
     if t == "checkbox":
         return p.get("checkbox")
+    if t == "status":
+        return (p.get("status") or {}).get("name")
+    if t == "date":
+        return (p.get("date") or {}).get("start")
+    if t == "url":
+        return p.get("url")
     return None
+
+
+def database_id_from(text: str) -> str | None:
+    """노션 DB 주소나 ID에서 32자리 ID를 뽑는다 (하이픈 유무 상관없이)"""
+    import re
+    m = re.search(r"([0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12})", (text or "").lower())
+    if not m:
+        return None
+    h = m.group(1).replace("-", "")
+    return f"{h[:8]}-{h[8:12]}-{h[12:16]}-{h[16:20]}-{h[20:]}"
 
 
 def block_text(block: dict) -> str:

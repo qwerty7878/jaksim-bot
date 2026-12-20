@@ -1,0 +1,183 @@
+"""노션 '지원 현황' DB 연동. 채널과 무관.
+
+DB 속성(사용자 노션 기준): 이름(회사, 제목) · 상태(서류/코테/인적성/면접/합격, status) · 마감일(date)
+                          · 제출 여부(checkbox) · 직무명(text) · 기업 규모(select) · URL(url)
+속성 이름은 PROPS 에서 바꿀 수 있다 (다른 사람의 노션 양식에 맞출 때).
+
+미션에 들어가는 것
+  - 마감 MISSION_DAYS일 안(D-1, D-day)인데 제출 안 한 곳 -> "○○ 지원서 제출" (노션에서 제출 체크하면 완료)
+    그보다 앞(D-3, D-2)은 미션이 아니라 브리핑에 '마감 임박'으로만 보여 준다 (미리 실패 처리되지 않게)
+  - 하루 목표(선택): 오늘 만든 지원 페이지 중 제출 체크된 것이 목표 수 이상이면 완료
+노션은 변경을 알려 주지 않으므로 /지원 · 밤 리마인드 · 자정 판정 때 다시 읽어 완료를 맞춘다.
+"""
+
+import datetime as dt
+
+KST = dt.timezone(dt.timedelta(hours=9))
+DEADLINE_DAYS = 3  # 브리핑에 '마감 임박'으로 보여 줄 범위
+MISSION_DAYS = 1   # 이 안으로 들어오면 미션 (D-1, D-day)
+STAGES = ["서류", "코테", "인적성", "면접", "합격"]  # 앞 단계 -> 뒤 단계
+STAGE_EMOJI = {"서류": "📄", "코테": "💻", "인적성": "🧠", "면접": "🎤", "합격": "🎉"}
+PROPS = {"company": "이름", "stage": "상태", "deadline": "마감일", "submitted": "제출 여부",
+         "role": "직무명", "size": "기업 규모"}
+
+
+def _date(value: str | None) -> dt.date | None:
+    if not value:
+        return None
+    try:
+        if "T" in value:
+            return dt.datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone(KST).date()
+        return dt.date.fromisoformat(value[:10])
+    except ValueError:
+        return None
+
+
+def parse_page(page: dict) -> dict:
+    from core.notion import prop_value
+    return {
+        "pageId": page.get("id"),
+        "url": page.get("url"),
+        "company": (prop_value(page, PROPS["company"]) or "").strip() or "(이름 없음)",
+        "stage": prop_value(page, PROPS["stage"]) or "서류",
+        "deadline": _date(prop_value(page, PROPS["deadline"])),
+        "submitted": bool(prop_value(page, PROPS["submitted"])),
+        "role": (prop_value(page, PROPS["role"]) or "").strip(),
+        "size": prop_value(page, PROPS["size"]),
+        "created": _date(page.get("created_time")),
+    }
+
+
+def load_applications(notion, database_id: str) -> list[dict]:
+    return [parse_page(p) for p in notion.query_all(database_id) if not p.get("archived") and not p.get("in_trash")]
+
+
+def d_day(deadline: dt.date, day: dt.date) -> str:
+    n = (deadline - day).days
+    return "D-day" if n == 0 else (f"D-{n}" if n > 0 else f"D+{-n}")
+
+
+# ── 미션 항목 ──
+def deadline_items(apps: list[dict], day: dt.date, within: int = MISSION_DAYS) -> list[dict]:
+    soon = [a for a in apps if not a["submitted"] and a["deadline"] and 0 <= (a["deadline"] - day).days <= within]
+    soon.sort(key=lambda a: a["deadline"])
+    return [{"type": "apply", "kind": "deadline", "source": "notion", "id": a["pageId"], "url": a["url"],
+             "title": f"{a['company']} 지원서 제출", "deadline": a["deadline"].isoformat(),
+             "verifier": "notion_submitted", "status": "todo"} for a in soon]
+
+
+def daily_goal_item(goal: int) -> list[dict]:
+    if not goal or goal <= 0:
+        return []
+    return [{"type": "apply", "kind": "daily", "source": "notion", "id": f"daily-{goal}", "url": None,
+             "title": f"오늘 {goal}곳 지원하기", "goal": goal, "verifier": "notion_created", "status": "todo"}]
+
+
+def submitted_today(apps: list[dict], day: dt.date) -> int:
+    return sum(1 for a in apps if a["submitted"] and a["created"] == day)
+
+
+def item_meta(item: dict, day: dt.date) -> str:
+    if item.get("kind") == "deadline":
+        return f"📮 지원 · {d_day(dt.date.fromisoformat(item['deadline']), day)}"
+    if item.get("kind") == "daily":
+        return f"📮 지원 · {item.get('progress', 0)}/{item.get('goal', 1)}곳"
+    return "📮 지원"
+
+
+def refresh_items(items: list[dict], apps: list[dict], day: dt.date, now_iso: str) -> int:
+    """노션 상태로 지원 항목 완료를 맞춘다. 새로 완료된 개수 반환 (완료를 되돌리지는 않는다)"""
+    by_id = {a["pageId"]: a for a in apps}
+    newly = 0
+    for it in items:
+        if it.get("type") != "apply" or it.get("status") == "done":
+            continue
+        if it.get("kind") == "deadline":
+            done = bool((by_id.get(it["id"]) or {}).get("submitted"))
+        elif it.get("kind") == "daily":
+            it["progress"] = submitted_today(apps, day)
+            done = it["progress"] >= int(it.get("goal") or 1)
+        else:
+            continue
+        if done:
+            it.update(status="done", doneAt=now_iso)
+            newly += 1
+    return newly
+
+
+def sync_today(repo, notion, profile: dict, day: dt.date, now_iso: str) -> dict:
+    """노션을 다시 읽어 오늘 미션의 지원 항목과 브리핑을 맞춘다.
+    반환: {"apps", "mission", "newly"}. 설정이 없거나 미션이 없으면 mission=None"""
+    db = profile.get("notionApplyDbId")
+    if not db or notion is None:
+        return {"apps": [], "mission": None, "newly": 0}
+    apps = load_applications(notion, db)
+    mission = repo.get_mission(profile["userId"], day)
+    if not mission:
+        return {"apps": apps, "mission": None, "newly": 0}
+    newly = refresh_items(mission["items"], apps, day, now_iso)
+    notes = briefing(apps, day)
+    if newly or any(it.get("kind") == "daily" for it in mission["items"]):
+        repo.update_mission_items(profile["userId"], day, mission["items"])
+    if notes != (mission.get("notes") or []):
+        repo.set_mission_notes(profile["userId"], day, notes)
+    mission["notes"] = notes
+    return {"apps": apps, "mission": mission, "newly": newly}
+
+
+# ── 브리핑 · /지원 ──
+def briefing(apps: list[dict], day: dt.date) -> list[str]:
+    """미션 아래에 붙는 한두 줄. 면접·코테·인적성 단계와 마감 지난 미제출만"""
+    lines = []
+    soon = sorted([a for a in apps if not a["submitted"] and a["deadline"]
+                   and MISSION_DAYS < (a["deadline"] - day).days <= DEADLINE_DAYS], key=lambda a: a["deadline"])
+    if soon:
+        lines.append("📮 마감 임박: " + ", ".join(f"{a['company']} {d_day(a['deadline'], day)}" for a in soon[:4]))
+    for stage in ("면접", "인적성", "코테"):
+        names = [a["company"] for a in apps if a["stage"] == stage and a["submitted"]]
+        if names:
+            lines.append(f"{STAGE_EMOJI[stage]} {stage} 진행 중: {', '.join(names[:4])}" + (" 외" if len(names) > 4 else ""))
+    missed = [a["company"] for a in apps if not a["submitted"] and a["deadline"] and a["deadline"] < day
+              and (day - a["deadline"]).days <= 7]
+    if missed:
+        lines.append(f"⚠️ 마감 지난 미제출: {', '.join(missed[:3])} (노션에서 정리해 주세요)")
+    return lines
+
+
+def week_range(day: dt.date) -> tuple[dt.date, dt.date]:
+    start = day - dt.timedelta(days=day.weekday())
+    return start, start + dt.timedelta(days=6)
+
+
+def stats(apps: list[dict], day: dt.date) -> dict:
+    start, end = week_range(day)
+    submitted = [a for a in apps if a["submitted"]]
+    passed = [a for a in submitted if a["stage"] in STAGES[1:]]  # 서류 다음 단계로 간 곳
+    return {
+        "week": sum(1 for a in submitted if a["created"] and start <= a["created"] <= end),
+        "total": len(submitted),
+        "passed": len(passed),
+        "pass_rate": round(len(passed) * 100 / len(submitted)) if submitted else None,
+    }
+
+
+def status_text(apps: list[dict], day: dt.date) -> str:
+    """/지원 응답"""
+    if not apps:
+        return "지원 현황 DB가 비어 있어요. 노션에 지원한 회사를 추가해 보세요."
+    lines = ["📮 **지원 현황**"]
+    todo = sorted([a for a in apps if not a["submitted"] and a["deadline"] and a["deadline"] >= day],
+                  key=lambda a: a["deadline"])
+    if todo:
+        lines.append("**제출 전**")
+        lines += [f"- {a['company']}" + (f" ({a['role']})" if a["role"] else "") + f" · {d_day(a['deadline'], day)}"
+                  for a in todo[:5]]
+    for stage in reversed(STAGES[1:]):
+        group = [a for a in apps if a["stage"] == stage and a["submitted"]]
+        if group:
+            lines.append(f"**{STAGE_EMOJI[stage]} {stage}** · " + ", ".join(a["company"] for a in group[:6])
+                         + (f" 외 {len(group) - 6}곳" if len(group) > 6 else ""))
+    s = stats(apps, day)
+    rate = f" · 서류 통과율 {s['pass_rate']}% ({s['passed']}/{s['total']})" if s["pass_rate"] is not None else ""
+    lines.append(f"-# 이번 주 지원 {s['week']}곳 · 전체 제출 {s['total']}곳{rate}")
+    return "\n".join(lines)

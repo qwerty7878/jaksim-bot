@@ -14,7 +14,7 @@ WEBHOOK_PREFIXES = ("https://discord.com/api/webhooks/", "https://discordapp.com
 
 
 def handle_command(name: str, discord_id: str, options: dict | None = None, repo=None, solvedac=None,
-                   base_url: str | None = None, guild_id: str | None = None) -> str:
+                   base_url: str | None = None, guild_id: str | None = None, notion=None) -> str:
     options = options or {}
 
     if name == "ping":
@@ -31,6 +31,12 @@ def handle_command(name: str, discord_id: str, options: dict | None = None, repo
 
     if name == "탈퇴":
         return _leave(discord_id, options, repo)
+
+    if name == "지원설정":
+        return _apply_settings(discord_id, options, repo, notion)
+
+    if name == "지원":
+        return _apply_status(discord_id, repo, notion)
 
     return f"아직 지원하지 않는 명령이에요: /{name}"
 
@@ -91,6 +97,60 @@ def _study(discord_id: str, options: dict, repo, guild_id: str | None) -> str:
         f"- 인원: {len(members)}명 · 요금제: {plan} · 알림: {channel}\n"
         f"-# 스터디장·운영진은 `/스터디 채널웹훅:<주소>`로 알림 채널을 바꿀 수 있어요."
     )
+
+
+def _apply_settings(discord_id: str, options: dict, repo, notion) -> str:
+    from core.applications import load_applications
+    from core.notion import NotionError, database_id_from
+    user_id = repo.find_user_id_by_discord(discord_id)
+    if not user_id:
+        return "먼저 `/등록`을 해 주세요."
+    raw_db, goal = options.get("db주소"), options.get("하루목표")
+    db = None
+    if raw_db:
+        db = database_id_from(str(raw_db))
+        if not db:
+            return "노션 DB 주소를 확인해 주세요. DB 페이지에서 `링크 복사`한 주소를 그대로 넣으면 돼요."
+        if notion is None:
+            return "봇에 노션 연결이 아직 설정되지 않았어요. 운영자에게 알려 주세요."
+        try:
+            apps = load_applications(notion, db)
+        except NotionError as e:
+            if e.code == "not_shared":
+                return ("봇이 그 DB를 볼 수 없어요. 노션 DB 페이지 오른쪽 위 `···` → `연결` → 봇 통합을 추가해 주세요.")
+            return f"노션을 읽지 못했어요 ({e.code}). 잠시 후 다시 시도해 주세요."
+    if goal is not None:
+        goal = max(0, min(5, int(goal)))
+    if db is None and goal is None:
+        return "바꿀 값을 넣어 주세요. 예: `/지원설정 db주소:<노션 DB 링크> 하루목표:1`"
+    repo.set_apply_settings(user_id, db, goal)
+    parts = []
+    if db:
+        parts.append(f"지원 현황 DB를 연결했어요 (지원 {len(apps)}건 확인).")
+    if goal is not None:
+        parts.append(f"하루 지원 목표: **{goal}곳**" if goal else "하루 지원 목표를 껐어요.")
+    return "✅ " + " ".join(parts) + "\n-# 마감 3일 안의 미제출 지원은 내일 아침 미션부터 들어가요. 노션에서 '제출 여부'를 체크하면 자동 완료돼요."
+
+
+def _apply_status(discord_id: str, repo, notion) -> str:
+    import datetime as dt
+    from core.applications import status_text, sync_today
+    from core.mission import KST, today_kst
+    from core.notion import NotionError
+    user_id = repo.find_user_id_by_discord(discord_id)
+    profile = repo.get_profile(user_id) if user_id else None
+    if not profile:
+        return "먼저 `/등록`을 해 주세요."
+    if not profile.get("notionApplyDbId"):
+        return "아직 지원 현황 DB가 연결되지 않았어요. `/지원설정 db주소:<노션 DB 링크>`로 연결해 주세요."
+    if notion is None:
+        return "봇에 노션 연결이 아직 설정되지 않았어요."
+    try:
+        out = sync_today(repo, notion, profile, today_kst(), dt.datetime.now(KST).isoformat())
+    except NotionError as e:
+        return f"노션을 읽지 못했어요 ({e.code}). 잠시 후 다시 시도해 주세요."
+    extra = f"\n✅ 오늘 미션 {out['newly']}개를 완료로 바꿨어요." if out["newly"] else ""
+    return status_text(out["apps"], today_kst()) + extra
 
 
 def _leave(discord_id: str, options: dict, repo) -> str:

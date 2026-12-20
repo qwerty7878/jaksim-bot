@@ -25,6 +25,9 @@ def mission_message(view: dict) -> dict:
             lines.append(f"⬜ **[{r['text']}](<{r['url']}>)** · {r['meta']}")
         else:
             lines.append(f"⬜ **{r['text']}** · {r['meta']}")
+    if view.get("notes"):
+        lines.append("")
+        lines += view["notes"]
     lines.append(f"-# {view['footer']}")
     return {
         "content": "\n".join(lines),

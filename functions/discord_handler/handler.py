@@ -44,7 +44,11 @@ def _get_deps() -> dict:
     if not _deps:
         from core.repo import Repo
         from core.solvedac import SolvedAcClient
-        _deps.update(repo=Repo(), solvedac=SolvedAcClient(timeout=2.0))
+        notion = None
+        if os.environ.get("NOTION_TOKEN"):
+            from core.notion import NotionClient
+            notion = NotionClient()
+        _deps.update(repo=Repo(), solvedac=SolvedAcClient(timeout=2.0), notion=notion)
     return _deps
 
 
@@ -88,9 +92,29 @@ def _run_interview_submit(job: dict, notion=None, ask=None, edit=None) -> str:
         url = webhook_for(_get_deps()["repo"], p, os.environ.get("DISCORD_WEBHOOK_URL"))
         if url:
             view = mission_view(job["discord_id"], today_kst(), m["items"], int(p.get("baseLevel") or 0) or None,
-                                streak=int(p.get("streak") or 0))
+                                streak=int(p.get("streak") or 0), notes=m.get("notes"))
             (edit or discord.edit)(url, m["messageId"], discord.mission_message(view))
     return discord.grade_message(out["view"])
+
+
+def _rerender_mission(discord_id: str, edit=None) -> None:
+    """오늘 미션 메시지를 저장된 상태대로 다시 그린다 (실패해도 명령 응답은 그대로)"""
+    from channels import discord
+    from core.mission import mission_view, today_kst
+    from core.tenancy import webhook_for
+    try:
+        repo = _get_deps()["repo"]
+        uid = repo.find_user_id_by_discord(discord_id)
+        profile = repo.get_profile(uid) if uid else None
+        mission = repo.get_mission(uid, today_kst()) if uid else None
+        url = webhook_for(repo, profile, os.environ.get("DISCORD_WEBHOOK_URL"))
+        if not (mission and mission.get("messageId") and url):
+            return
+        view = mission_view(discord_id, today_kst(), mission["items"], int(profile.get("baseLevel") or 0) or None,
+                            streak=int(profile.get("streak") or 0), notes=mission.get("notes"))
+        (edit or discord.edit)(url, mission["messageId"], discord.mission_message(view))
+    except Exception as e:
+        print(json.dumps({"level": "warn", "rerender": repr(e)}))
 
 
 def _interview_modal(discord_id: str, track: str) -> dict:
@@ -121,6 +145,8 @@ def _run_deferred(job: dict) -> dict:
     try:
         content = handle_command(job["name"], job["discord_id"], job["options"],
                                  base_url=job.get("base_url"), guild_id=job.get("guild_id"), **_get_deps())
+        if job["name"] == "지원":  # 노션을 다시 읽었으니 아침 미션 메시지도 맞춘다
+            _rerender_mission(job["discord_id"])
     except Exception as e:  # 어떤 오류든 사용자는 결과 메시지를 받아야 한다
         print(json.dumps({"level": "error", "command": job.get("name"), "error": repr(e)}))
         content = "처리 중 문제가 생겼어요. 잠시 후 다시 시도해 주세요."
@@ -175,7 +201,7 @@ def github_push(headers: dict, body: str, repo, send_edit=None, send_post=None, 
     webhook_url = webhook_for(repo, profile, os.environ.get("DISCORD_WEBHOOK_URL"))
     if webhook_url and profile.get("discordId"):
         view = mission_view(profile["discordId"], day, items, int(profile.get("baseLevel") or 0) or None,
-                                streak=int(profile.get("streak") or 0))
+                            streak=int(profile.get("streak") or 0), notes=mission.get("notes"))
         if mission.get("messageId"):
             send_edit(webhook_url, mission["messageId"], discord.mission_message(view))
         if newly and view["done"] == view["total"]:

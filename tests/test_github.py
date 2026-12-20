@@ -177,7 +177,7 @@ def test_morning_skips_users_who_already_have_mission(monkeypatch):
         def get_mission(self, uid, day):
             return {"items": []} if uid == "u1" else None
 
-        def save_mission(self, uid, day, items):
+        def save_mission(self, uid, day, items, notes=None):
             self.saved.append(uid)
 
         def set_mission_message(self, uid, day, mid):

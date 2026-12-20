@@ -123,13 +123,29 @@ class Repo:
             kwargs["ExclusiveStartKey"] = res["LastEvaluatedKey"]
 
     # ── 미션 ──
-    def save_mission(self, user_id: str, day: dt.date, items: list[dict]) -> None:
+    def save_mission(self, user_id: str, day: dt.date, items: list[dict], notes: list[str] | None = None) -> None:
         self.table.put_item(Item={
             "PK": f"USER#{user_id}", "SK": f"MISSION#{day.isoformat()}",
             "date": day.isoformat(),
             "items": items,
+            "notes": notes or [],  # 미션 아래 브리핑 (예: 면접 진행 중인 회사)
             "result": "pending",
         })
+
+    def set_mission_notes(self, user_id: str, day: dt.date, notes: list[str]) -> None:
+        self.table.update_item(Key={"PK": f"USER#{user_id}", "SK": f"MISSION#{day.isoformat()}"},
+                               UpdateExpression="SET notes = :n", ExpressionAttributeValues={":n": notes})
+
+    def set_apply_settings(self, user_id: str, database_id: str | None, daily_goal: int | None) -> None:
+        """노션 지원 현황 DB와 하루 지원 목표. None인 값은 그대로 둔다"""
+        sets, values = [], {}
+        if database_id is not None:
+            sets.append("notionApplyDbId = :db"); values[":db"] = database_id
+        if daily_goal is not None:
+            sets.append("applyDailyGoal = :g"); values[":g"] = daily_goal
+        if sets:
+            self.table.update_item(Key={"PK": f"USER#{user_id}", "SK": "PROFILE"},
+                                   UpdateExpression="SET " + ", ".join(sets), ExpressionAttributeValues=values)
 
     def get_mission(self, user_id: str, day: dt.date) -> dict | None:
         return _plain(self.table.get_item(Key={"PK": f"USER#{user_id}", "SK": f"MISSION#{day.isoformat()}"}).get("Item"))

@@ -22,6 +22,43 @@ from core.solvedac import SolvedAcError
 from core.tenancy import study_groups
 
 
+def get_notion():
+    if not os.environ.get("NOTION_TOKEN"):
+        return None
+    from core.notion import NotionClient
+    return NotionClient()
+
+
+def apply_extras(notion, profile: dict, day: dt.date, cache: dict) -> tuple[list[dict], list[str]]:
+    """지원 현황 DB에서 오늘 미션에 넣을 항목과 브리핑. 노션이 실패해도 미션은 나간다"""
+    db = profile.get("notionApplyDbId")
+    if not db or notion is None:
+        return [], []
+    from core import applications
+    from core.notion import NotionError
+    try:
+        if db not in cache:
+            cache[db] = applications.load_applications(notion, db)
+        apps = cache[db]
+    except NotionError as e:
+        print(json.dumps({"level": "error", "user": profile["userId"], "notion_apply": e.code}))
+        return [], []
+    items = applications.deadline_items(apps, day) + applications.daily_goal_item(int(profile.get("applyDailyGoal") or 0))
+    return items, applications.briefing(apps, day)
+
+
+def sync_applies(repo, notion, profile: dict, day: dt.date) -> None:
+    """밤 리마인드·판정 전에 노션 제출 여부를 다시 반영"""
+    if not profile.get("notionApplyDbId") or notion is None:
+        return
+    from core.applications import sync_today
+    from core.notion import NotionError
+    try:
+        sync_today(repo, notion, profile, day, dt.datetime.now(KST).isoformat())
+    except NotionError as e:
+        print(json.dumps({"level": "error", "user": profile["userId"], "notion_sync": e.code}))
+
+
 def todays_interview_questions(day: dt.date) -> list[dict]:
     """오늘의 면접 질문 (인성 · CS 기본 · CS 심화). CS 심화는 노션 설정이 있을 때만"""
     from core import interview
@@ -36,8 +73,11 @@ def todays_interview_questions(day: dt.date) -> list[dict]:
     return interview.todays_questions(day, notion_qs)
 
 
-def morning(repo, client, webhook_url: str, force: bool = False, send=discord.post, interview_questions="auto") -> dict:
+def morning(repo, client, webhook_url: str, force: bool = False, send=discord.post, interview_questions="auto",
+            notion="auto") -> dict:
     day = today_kst()
+    notion = get_notion() if notion == "auto" else notion
+    apply_cache: dict = {}
     sql_problems = load_sql_problems()
     if interview_questions == "auto":
         interview_questions = todays_interview_questions(day)
@@ -51,9 +91,11 @@ def morning(repo, client, webhook_url: str, force: bool = False, send=discord.po
                 skipped += 1
                 continue
             items = build_mission(client, profile, day, sql_problems, interview_questions)
-            repo.save_mission(user_id, day, items)
+            extra_items, notes = apply_extras(notion, profile, day, apply_cache)
+            items += extra_items
+            repo.save_mission(user_id, day, items, notes)
             view = mission_view(profile["discordId"], day, items, int(profile.get("baseLevel") or 0) or None,
-                                streak=int(profile.get("streak") or 0))
+                                streak=int(profile.get("streak") or 0), notes=notes)
             message_id = send(group["webhook"], discord.mission_message(view))
             repo.set_mission_message(user_id, day, message_id)  # 푼 문제가 생기면 이 메시지를 고친다
             sent += 1
@@ -67,13 +109,15 @@ def morning(repo, client, webhook_url: str, force: bool = False, send=discord.po
     return result
 
 
-def evening(repo, webhook_url: str, now: dt.datetime | None = None, send=discord.post) -> dict:
+def evening(repo, webhook_url: str, now: dt.datetime | None = None, send=discord.post, notion="auto") -> dict:
     now = (now or dt.datetime.now(KST)).astimezone(KST)
+    notion = get_notion() if notion == "auto" else notion
     day = now.date()
     hours_left = max(1, 24 - now.hour)
     sent = 0
     for group in study_groups(repo, webhook_url):
         for profile in group["profiles"]:
+            sync_applies(repo, notion, profile, day)
             mission = repo.get_mission(profile["userId"], day)
             view = remind_view(profile["discordId"], (mission or {}).get("items") or [], hours_left)
             if view:
@@ -84,12 +128,14 @@ def evening(repo, webhook_url: str, now: dt.datetime | None = None, send=discord
     return result
 
 
-def judge(repo, webhook_url: str, day: dt.date | None = None, send=discord.post) -> dict:
+def judge(repo, webhook_url: str, day: dt.date | None = None, send=discord.post, notion="auto") -> dict:
     day = day or (today_kst() - dt.timedelta(days=1))  # 00:05에 돌면 '어제'를 판정
+    notion = get_notion() if notion == "auto" else notion
     judged, success = 0, 0
     for group in study_groups(repo, webhook_url):  # 결과 요약은 스터디마다 따로 (다른 스터디 결과는 안 보이게)
         rows = []
         for profile in group["profiles"]:
+            sync_applies(repo, notion, profile, day)  # 밤 11시에 제출한 것도 반영
             mission = repo.get_mission(profile["userId"], day)
             if not mission:
                 continue

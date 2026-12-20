@@ -79,6 +79,22 @@ COMMANDS = [
         "type": 1,
         "options": [{"name": "확인", "description": "탈퇴라고 입력", "type": STRING, "required": True}],
     },
+    {
+        "name": "지원",
+        "description": "노션 지원 현황을 보여 주고 오늘 미션의 지원 항목을 갱신해요",
+        "type": 1,
+    },
+    {
+        "name": "지원설정",
+        "description": "노션 지원 현황 DB를 연결하고 하루 지원 목표를 정해요",
+        "type": 1,
+        "options": [
+            {"name": "db주소", "description": "노션 지원 현황 DB 링크 (DB 페이지 → 링크 복사)", "type": STRING,
+             "required": False},
+            {"name": "하루목표", "description": "하루에 지원할 회사 수 (0이면 끄기, 최대 5)", "type": 4,
+             "required": False, "min_value": 0, "max_value": 5},
+        ],
+    },
 ]
 
 
