@@ -1,26 +1,42 @@
 # 작심삼백일 (jaksim-bot)
 
-취준 스터디용 디스코드 봇. 매일 미션(백준 3 + SQL 1 + 면접 3)을 보내고, 백준허브 커밋·AI 채점으로 완료를 자동 판정한다.
+취준 스터디용 디스코드 봇. 매일 직무별 미션(백준·SQL·면접 질문·지원 일정)을 보내고, 백준허브 커밋·solved.ac·AI 채점·노션·인증 사진으로 완료를 자동 판정한다.
 서비스 이름은 "작심삼백일", 레포는 `jaksim-bot`. 기획서: https://claude.ai/artifact/N6s3H4zjkqwGfy1xZjE4GW
 
 ## 구조
 - `core/` 채널과 무관한 로직 (미션, 판정, 면접 채점, 스터디·역할·한도 `tenancy.py`, 저장소 `repo.py`)
-- `channels/discord.py` 디스코드 메시지 형식과 전송
-- `functions/discord_handler` 슬래시 명령·깃허브 웹훅 (Lambda 함수 URL)
-- `functions/scheduler_jobs` 아침 미션 08:00 · 리마인드 22:00 · 판정 00:05 (Asia/Seoul)
-- `infra/` 본 인프라 Terraform (state는 S3), `infra/bootstrap/` state 버킷 + GitHub OIDC 배포 역할
-- `.github/workflows/ci.yml` 테스트 → gitleaks → main push 시 Lambda 코드만 배포
+  - 직무 체계 `jobs.py`, 직무별 미션 팩 `packs.py`, 직무 면접 질문 생성 `jobq.py`
+  - 인증 확인 규칙 `proof.py` + 사진 AI `vision.py`, 활동 점수·레벨 `levels.py`
+  - 노션 지원 현황 `applications.py`, 채용 메일 분류 `mailparse.py`, solved.ac 확인 `verify.py`
+- `channels/discord.py` 디스코드 메시지 형식과 전송 (채널 웹훅)
+- `channels/discord_bot.py` 봇 토큰 REST (채널·포럼·웹훅 생성). 토큰은 SSM `/daily-study-bot/discord-bot-token`
+- `channels/hub.py` 커뮤니티 허브 방식: `/허브설정`, 스터디 개설·참여·시작(비공개 채널), 인증 포럼 게시
+- `functions/discord_handler` 슬래시 명령·버튼, 깃허브 웹훅 `/github`, 지메일 연동 `/mail` (Lambda 함수 URL)
+- `functions/scheduler_jobs` 아침 미션 08:00 · 리마인드 22:00 · 판정 00:05 · 주간 정리 월 09:07 (Asia/Seoul)
+- `infra/` 본 인프라 Terraform. state는 S3 `daily-study-bot/prod.tfstate` (`backend.hcl`)
+- `infra/bootstrap/` state 버킷 + GitHub OIDC 배포 역할. state는 같은 버킷의 `daily-study-bot/bootstrap.tfstate`, 변수는 `bootstrap.auto.tfvars` (비밀값 아님, 커밋함)
+- `.github/workflows/ci.yml` 테스트 → gitleaks(전체 기록) → main push 시 Lambda 코드 배포, `scripts/register_commands.py` 가 바뀌면 슬래시 명령 자동 등록
+- `scripts/` 빌드, 명령 등록, solved.ac 점검, 기존 데이터 이전 `migrate_tenancy.py`, 지메일 Apps Script
 
 ## 절대 규칙
 - `infra/terraform.tfvars`, `*.tfstate*`, `infra/backend.hcl` 은 비밀값이 들어 있다. **열어서 내용을 출력하지 말고, 커밋하지 않는다.**
+- 봇 토큰은 GitHub 시크릿과 SSM에만 둔다. Terraform 변수·tfvars에 넣지 않는다.
 - 토큰·키·웹훅 URL을 터미널 출력, 커밋 메시지, 코드, 로그에 쓰지 않는다. 필요하면 사용자에게 직접 입력하라고 안내한다.
 - `infra/variables.tf` 의 `project = "daily-study-bot"` 은 바꾸지 않는다 (바꾸면 DynamoDB 테이블이 다시 만들어져 데이터가 사라진다).
 - `terraform apply`, `terraform init -migrate-state`, `gh repo create`, `git push` 는 실행 전에 무엇을 하는지 보여 주고 사용자 승인을 받는다.
 - `terraform plan` 에 destroy(삭제)나 DynamoDB 교체가 보이면 apply하지 말고 멈춘다.
 - 커밋 전 `gitleaks detect -v` 로 비밀값이 없는지 확인한다.
+- tfvars에 어떤 키가 있는지 확인할 때는 `grep -c '^\s*키\s*='` 처럼 개수만 센다.
 
 ## 작업 방식
 - 테스트: `python -m pytest -q` (필요 패키지: `pip install pynacl pytest boto3 "moto[dynamodb]"`). 코드를 바꾸면 항상 돌린다.
 - 빌드: `./scripts/build.sh` (Lambda용 Linux 휠을 받는다)
-- 인프라 변경은 로컬 `terraform apply`, 코드 변경은 main push로 배포.
-- 답변과 커밋 메시지는 한국어로.
+- 인프라 변경(환경변수·IAM·스케줄)은 `build.sh` 후 로컬 `terraform plan` → 승인 → `apply`, 코드 변경은 main push로 배포.
+- push 뒤 Actions(test · secrets-scan · deploy)가 초록인지, 명령이 바뀌었으면 등록 로그를 확인한다.
+- 외부 API(solved.ac·노션·디스코드)를 새로 쓰는 코드는 테스트의 가짜 객체만 믿지 말고 실제 API로 한 번 확인한다 (solved.ac v4에는 `/search/problem` 이 없다 → `has_solved` 는 `/search/random-problem`).
+- 답변과 커밋 메시지는 한국어로. 커밋은 기능별로 나누고 `feat(core): …`, `fix(infra): …`, `docs: …` 형식(Conventional Commits, 제목은 명사형으로 끝내고 마침표 없음).
+
+## 배포 설정 메모
+- GitHub OIDC는 immutable subject를 쓴다: sub = `repo:qwerty7878@<ID>/jaksim-bot@<ID>:environment:production`. 배포 역할은 이 값만 믿는다.
+- `production` 환경은 main 브랜치만 배포. 변수 `AWS_DEPLOY_ROLE_ARN`(레포), `DISCORD_APP_ID` · `DISCORD_GUILD_ID`(환경), 시크릿 `DISCORD_BOT_TOKEN`(환경).
+- 다른 컴퓨터에서는 `infra/backend.hcl` 을 `backend.hcl.example` 로 다시 만들어 `terraform init -backend-config=backend.hcl`.
