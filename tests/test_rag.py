@@ -80,18 +80,115 @@ def test_run_quit_keeps_partial():
     assert picks == {"1:0": [1]}
 
 
-def test_main_saves_only_after_confirm(tmp_path, monkeypatch, capsys):
-    (tmp_path / "candidates.json").write_text(json.dumps({"keys": _items()}), encoding="utf-8")
+def _setup(tmp_path, monkeypatch, n=2):
+    items = _items() if n == 2 else [dict(_items()[0], id=f"{i}:0", question=f"Q{i}") for i in range(n)]
+    (tmp_path / "candidates.json").write_text(json.dumps({"keys": items}), encoding="utf-8")
     monkeypatch.setattr(label, "DATA", str(tmp_path))
-    feed = iter(["1", "0", "1"])
-    label.main(inp=lambda _: next(feed))
+    return items
+
+
+def _feed(*answers, prompts=None):
+    """정해진 답을 차례로 준다. 다 쓰면 실제 input() 처럼 EOFError."""
+    it = iter(answers)
+
+    def inp(prompt):
+        if prompts is not None:
+            prompts.append(prompt)
+        try:
+            return next(it)
+        except StopIteration:
+            raise EOFError
+    return inp
+
+
+def test_each_key_is_autosaved_and_quit_resumes(tmp_path, monkeypatch, capsys):
+    _setup(tmp_path, monkeypatch)
+    label.main(inp=_feed("2", "q"))
+    prog = json.loads((tmp_path / "gold.progress.json").read_text(encoding="utf-8"))["gold"]
+    assert prog == {"1:0": ["s1"]}
     assert not (tmp_path / "gold.json").exists()
     out = capsys.readouterr().out
-    assert "표시한 핵심 2/2개" in out and "고른 구역 합계 1개" in out
-    feed = iter(["1", "0", "x", "2"])
-    label.main(inp=lambda _: next(feed))
+    assert out.startswith("2개 중 0개 완료") and "2개 중 1개 완료" in out
+    label.main(inp=_feed("0", "y"))  # 이어서: 두 번째 핵심부터
+    out = capsys.readouterr().out
+    assert out.startswith("2개 중 1개 완료") and "[2/2]" in out and "[1/2]" not in out
+    assert "맞는 것 없음(0) 1개" in out and "고른 구역 합계 1개" in out
     saved = json.loads((tmp_path / "gold.json").read_text(encoding="utf-8"))["gold"]
-    assert saved == {"1:0": ["s0"], "2:1": []}
+    assert saved == {"1:0": ["s1"], "2:1": []}
+
+
+def test_ctrl_c_keeps_progress(tmp_path, monkeypatch):
+    _setup(tmp_path, monkeypatch)
+    answers = iter(["1"])
+
+    def inp(_):
+        try:
+            return next(answers)
+        except StopIteration:
+            raise KeyboardInterrupt
+    label.main(inp=inp)
+    assert json.loads((tmp_path / "gold.progress.json").read_text(encoding="utf-8"))["gold"] == {"1:0": ["s0"]}
+
+
+def test_n_keeps_marks_and_allows_editing(tmp_path, monkeypatch, capsys):
+    _setup(tmp_path, monkeypatch)
+    # 전부 표시 → n → 2번째부터 고침(3번 후보) → y
+    prompts = []
+    label.main(inp=_feed("1", "0", "x", "n", "2", "3", "y", prompts=prompts))
+    out = capsys.readouterr().out
+    assert any("y 또는 n" in p for p in prompts) and "표시한 내용은 그대로" in out
+    assert any(p.startswith("저장할까요? y=저장, n=계속 수정") for p in prompts)
+    saved = json.loads((tmp_path / "gold.json").read_text(encoding="utf-8"))["gold"]
+    assert saved == {"1:0": ["s0"], "2:1": ["s2"]}
+
+
+def test_n_then_enter_keeps_every_mark(tmp_path, monkeypatch):
+    _setup(tmp_path, monkeypatch)
+    label.main(inp=_feed("1 2", "0", "n", "", "", "", "y"))
+    saved = json.loads((tmp_path / "gold.json").read_text(encoding="utf-8"))["gold"]
+    assert saved == {"1:0": ["s0", "s1"], "2:1": []}
+
+
+def test_rerun_after_all_done_goes_to_save_question(tmp_path, monkeypatch, capsys):
+    _setup(tmp_path, monkeypatch)
+    label.main(inp=_feed("1", "2"))  # 저장 질문에서 입력이 끊김
+    capsys.readouterr()
+    assert not (tmp_path / "gold.json").exists()
+    label.main(inp=_feed("y"))
+    out = capsys.readouterr().out
+    assert out.startswith("2개 중 2개 완료") and "[1/2]" not in out
+    assert json.loads((tmp_path / "gold.json").read_text(encoding="utf-8"))["gold"] == {"1:0": ["s0"], "2:1": ["s1"]}
+
+
+def test_force_kill_then_resume(tmp_path):
+    """실제 프로세스를 SIGKILL로 강제 종료한 뒤 다시 실행하면 이어서 한다."""
+    import signal
+    import subprocess
+    import sys
+    import time
+    items = [dict(_items()[0], id=f"{i}:0", question=f"Q{i}") for i in range(3)]
+    (tmp_path / "candidates.json").write_text(json.dumps({"keys": items}), encoding="utf-8")
+    env = dict(os.environ, RAG_DATA_DIR=str(tmp_path), PYTHONUNBUFFERED="1")
+    prog = tmp_path / "gold.progress.json"
+    p = subprocess.Popen([sys.executable, "-m", "eval.rag.label"], cwd=ROOT, env=env,
+                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    p.stdin.write("2\n1 3\n")
+    p.stdin.flush()
+    deadline = time.time() + 10
+    while time.time() < deadline:
+        if prog.exists() and len(json.loads(prog.read_text(encoding="utf-8"))["gold"]) == 2:
+            break
+        time.sleep(0.05)
+    p.send_signal(signal.SIGKILL)  # 세 번째 핵심 입력을 기다리는 중에 강제 종료
+    p.wait(timeout=5)
+    assert p.returncode == -signal.SIGKILL
+    assert not (tmp_path / "gold.json").exists()
+    r = subprocess.run([sys.executable, "-m", "eval.rag.label"], cwd=ROOT, env=env,
+                       input="0\ny\n", capture_output=True, text=True, timeout=10)
+    assert r.stdout.startswith("3개 중 2개 완료")
+    assert "[3/3]" in r.stdout and "[1/3]" not in r.stdout and "[2/3]" not in r.stdout
+    saved = json.loads((tmp_path / "gold.json").read_text(encoding="utf-8"))["gold"]
+    assert saved == {"0:0": ["s1"], "1:0": ["s0", "s2"], "2:0": []}
 
 
 def test_chunks_pack_sections_of_same_file_only():

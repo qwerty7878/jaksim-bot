@@ -92,4 +92,5 @@ python -m eval.run --split test --final --yes --save-baseline  # test 기준값:
   청크 A(300자)·B(800자) 두 가지로 임베딩(LangChain `InMemoryVectorStore`). 핵심마다 두 설정의 상위 3개 구역,
   키워드 검색(BM25) 상위 구역, 구역 단위 임베딩 상위 구역을 모아 정답 후보를 만든다.
 - 정답 표시: `python3 -m eval.rag.label` (표준 라이브러리만). 후보는 섞인 순서로 제목과 본문 일부만 보이고 검색 방식·순위는 숨긴다.
+  핵심 하나를 정할 때마다 `gold.progress.json` 에 자동 저장되고, 다시 실행하면 이어서 한다. 전부 표시하면 "저장할까요? y=저장, n=계속 수정" 에서 y일 때만 `gold.json` 을 쓴다.
 - 핵심 20개는 `eval/rag/keys.json`. 정답은 구역 단위라 청크 크기와 무관하게 채점한다: 상위 3개 청크 중 하나라도 정답 구역에 걸치면 적중.
