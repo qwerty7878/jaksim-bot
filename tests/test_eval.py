@@ -271,7 +271,7 @@ def test_rate_limited_call_waits_and_retries(tmp_path, monkeypatch):
 
 
 def test_v2_grader_records_key_verdicts_and_scores_in_code(tmp_path, monkeypatch):
-    from core import keygrade
+    from eval import keygrade
     monkeypatch.setattr(run, "RESULTS_DIR", str(tmp_path / "results"))
     ans = "배열은 연속 메모리라 접근이 O(1)입니다. 연결 리스트는 따라가야 해서 O(N)입니다."
     path = write(tmp_path, [row("d1", passed=True, answer=ans)])

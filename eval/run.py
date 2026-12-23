@@ -23,7 +23,8 @@ import time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from core import interview, keygrade, review  # noqa: E402
+from core import interview, review  # noqa: E402
+from eval import keygrade  # noqa: E402
 from eval import dataset as ds  # noqa: E402
 from eval.metrics import summarize  # noqa: E402
 
@@ -31,7 +32,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 RESULTS_DIR = os.path.join(HERE, "results")      # git 제외 (호출별 기록)
 BASELINE_DIR = os.path.join(HERE, "baselines")   # 기준값 (답변 원문 없음)
 GRADER = "v1-holistic"  # 지금 운영 채점기: 프롬프트에서 AI가 총점을 직접 매김
-GRADERS = {"v1": GRADER, "v2": keygrade.PROMPT_VERSION}  # v2: 항목별 판정 + 코드 계산 (core/keygrade.py)
+GRADERS = {"v1": GRADER, "v2": keygrade.PROMPT_VERSION}  # v2: 항목별 판정 + 코드 계산 (eval/keygrade.py, 실험용)
 JOB_LABEL = "백엔드 개발자"
 
 

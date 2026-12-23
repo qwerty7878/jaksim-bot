@@ -1,5 +1,4 @@
-"""항목별 채점: 근거 확인 · 코드 총점 · 운영 연결(환경변수로만)"""
-import datetime as dt
+"""항목별 채점(실험용, eval/keygrade.py): 근거 확인 · 코드 총점. 운영 채점에는 연결되지 않는다"""
 import os
 import sys
 
@@ -7,7 +6,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 
-from core import interview, keygrade as kg  # noqa: E402
+from core import interview  # noqa: E402
+from eval import keygrade as kg  # noqa: E402
 
 KEYS = ["배열은 연속 메모리라 인덱스 접근 O(1)", "연결 리스트는 접근 O(N)", "배열은 캐시 지역성이 좋다"]
 ANSWER = "배열은 메모리에 연속으로 저장돼 인덱스 접근이 O(1)입니다. 연결 리스트는 처음부터 따라가야 해서 O(N)이에요."
@@ -49,30 +49,12 @@ def test_prompt_lists_keys_and_ignores_instructions():
     assert "비유나 예시만" in p
 
 
-def test_submit_answer_uses_key_grader_only_with_env(monkeypatch):
-    from test_interview import FakeNotion, Repo, items
-    D = dt.date(2026, 12, 21)
-    keys = interview.load_bank("cs_basic")[0]["key"]
-    specs = []
-
-    def ask(prompt, spec):
-        specs.append(spec)
-        if spec is kg.KEY_SPEC:
-            return {"key_status": ["충족"] * len(keys), "key_evidence": ["스레드는 그 안에서 메모리를 공유"] * len(keys),
-                    "wrong_claims": [], "good": "", "model_answer": "", "followup": ""}
-        return {"score": 50, "missing": []}
-
-    ans = "프로세스는 독립된 메모리를 가진 실행 단위이고 스레드는 그 안에서 메모리를 공유하는 실행 흐름입니다."
-    out = interview.submit_answer("42", "cs_basic", ans, Repo(items()), FakeNotion(), ask, D, "t")
-    assert specs[-1] == interview.GRADE_SPEC and not out["updated"]  # 기본은 기존 채점
-
-    monkeypatch.setenv("INTERVIEW_GRADER", "keys")
-    out = interview.submit_answer("42", "cs_basic", ans, Repo(items()), FakeNotion(), ask, D, "t")
-    assert specs[-1] is kg.KEY_SPEC and out["view"]["score"] == 100 and out["updated"]
-    # 인성 질문은 환경변수가 있어도 기존 채점
-    interview.submit_answer("42", "personality", "저는 " + "문제를 끝까지 추적하는 개발자입니다. " * 2,
-                            Repo(items()), None, ask, D, "t")
-    assert specs[-1] == interview.GRADE_SPEC
+def test_production_grading_does_not_use_key_grader():
+    """운영 면접 채점은 기존 채점(GRADE_SPEC)만 쓴다. 항목별 채점은 core에 없다"""
+    import inspect
+    src = inspect.getsource(interview)
+    assert "keygrade" not in src and "INTERVIEW_GRADER" not in src
+    assert not os.path.exists(os.path.join(ROOT, "core", "keygrade.py"))
 
 
 def test_count_rule_best_n_minus_1_drops_one_weakest_key():
