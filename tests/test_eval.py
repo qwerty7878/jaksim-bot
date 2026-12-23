@@ -152,3 +152,43 @@ def test_label_cli_fills_and_saves(tmp_path):
     rows = ds.load(path)
     assert done == 1 and rows[0]["human_keys"] == ["충족", "부분", "미충족"] and rows[0]["human_pass"] is True
     assert rows[1]["human_pass"] is None
+
+
+def test_label_pass_only_shows_reference_and_keeps_key_labels(tmp_path):
+    path = write(tmp_path, [row("d1"), row("d2", q="cs_basic:3", keys=["충족", None, None])])
+    shown, prompts = [], []
+    answers = iter(["  Y ", "n\t"])  # 앞뒤 공백·대소문자 무시
+
+    def read(prompt):
+        prompts.append(prompt)
+        return next(answers)
+
+    done = label.main(["--data", path, "--pass-only"], read=read, out=shown.append)
+    rows = ds.load(path)
+    assert done == 2 and [r["human_pass"] for r in rows] == [True, False]
+    assert rows[0]["human_keys"] == [None, None, None] and rows[1]["human_keys"] == ["충족", None, None]
+    assert all("이 답변을 면접에서 통과시키겠습니까? y/n" in p for p in prompts) and len(prompts) == 2
+    text = "\n".join(shown)
+    assert "[정답 참고]" in text and "배열은 연속 메모리라 인덱스 접근 O(1)" in text
+
+
+def test_label_b_goes_back_to_previous_answer(tmp_path):
+    path = write(tmp_path, [row("d1"), row("d2", q="cs_basic:3"), row("d3", q="cs_basic:5")])
+    # d1 y → d2에서 b → d1 다시 n → d2 y → d3에서 b → d2 다시 n → d3 y
+    answers = iter(["b", "y", "b", "n", "y", "b", "n", "y"])  # 첫 b는 돌아갈 곳이 없어 d1을 다시 묻는다
+    shown = []
+    done = label.main(["--data", path, "--pass-only"], read=lambda p: next(answers), out=shown.append)
+    rows = ds.load(path)
+    assert done == 3 and [r["human_pass"] for r in rows] == [False, False, True]
+    assert any("돌아갈 곳이 없어요" in s for s in shown)
+
+
+def test_baseline_saved_with_pass_labels_only(tmp_path, monkeypatch):
+    """핵심별 채점(human_keys)이 비어 있어도 합격 일치율 기준값은 측정·저장된다"""
+    monkeypatch.setattr(run, "RESULTS_DIR", str(tmp_path / "results"))
+    monkeypatch.setattr(run, "BASELINE_DIR", str(tmp_path / "baselines"))
+    path = write(tmp_path, [row("d1", passed=True), row("d2", q="cs_basic:3", passed=False)])
+    scores = iter([90, 30])
+    s = run.main(["--split", "dev", "--repeats", "1", "--data", path, "--yes", "--save-baseline"],
+                 ask=lambda p, spec, used: {"score": next(scores)}, log=lambda *a: None)
+    assert s["metrics"]["pass_agreement"] == 1.0 and (tmp_path / "baselines" / "dev.json").exists()

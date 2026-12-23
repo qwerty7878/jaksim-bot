@@ -3,8 +3,10 @@
     python -m eval.label                # 빈 칸이 있는 답변만 차례로
     python -m eval.label --split test
     python -m eval.label --redo d003    # 이미 채운 답변 다시
+    python -m eval.label --pass-only    # 합격 여부만 (핵심은 [정답 참고]로 보여 주기만)
 
-핵심마다  y=충족  p=부분  n=미충족,  합격 여부  y/n.  s=이 답변 건너뛰기,  q=저장하고 끝.
+핵심마다  y=충족  p=부분  n=미충족,  합격 여부  y/n.
+s=이 답변 건너뛰기,  b=이전 답변으로,  q=저장하고 끝.  입력 앞뒤 공백은 무시한다.
 한 답변을 끝낼 때마다 저장한다.
 """
 
@@ -18,6 +20,8 @@ sys.path.insert(0, ROOT)
 from eval import dataset as ds  # noqa: E402
 
 KEY_INPUT = {"y": "충족", "p": "부분", "n": "미충족"}
+PASS_INPUT = {"y": True, "n": False}
+PASS_QUESTION = "이 답변을 면접에서 통과시키겠습니까? y/n"
 
 
 class Stop(Exception):
@@ -28,6 +32,10 @@ class Skip(Exception):
     pass
 
 
+class Back(Exception):
+    pass
+
+
 def _ask(prompt: str, allowed: dict, read=input):
     while True:
         v = read(prompt).strip().lower()
@@ -35,9 +43,11 @@ def _ask(prompt: str, allowed: dict, read=input):
             raise Stop
         if v == "s":
             raise Skip
+        if v == "b":
+            raise Back
         if v in allowed:
             return allowed[v]
-        print(f"  {'/'.join(allowed)} 중에서 (s=건너뛰기, q=끝)")
+        print(f"  {'/'.join(allowed)} 중에서 (s=건너뛰기, b=이전 답변, q=끝)")
 
 
 def label_row(row: dict, title: str, keys: list[str], read=input, out=print) -> dict:
@@ -47,8 +57,19 @@ def label_row(row: dict, title: str, keys: list[str], read=input, out=print) -> 
     labels = []
     for i, k in enumerate(keys, 1):
         labels.append(_ask(f"  핵심 {i}. {k}\n    y/p/n > ", KEY_INPUT, read))
-    passed = _ask("  합격(면접에서 통과시킬 답)인가요? y/n > ", {"y": True, "n": False}, read)
+    passed = _ask("  합격(면접에서 통과시킬 답)인가요? y/n > ", PASS_INPUT, read)
     return {**row, "human_keys": labels, "human_pass": passed}
+
+
+def label_pass(row: dict, title: str, keys: list[str], read=input, out=print) -> dict:
+    """합격 여부만 묻는다. 핵심별 칸(human_keys)은 건드리지 않는다"""
+    out("\n" + "─" * 60)
+    out(f"[{row['id']} · {row['split']}] {title}")
+    out("\n[답변]\n" + row["answer"])
+    if keys:
+        out("\n[정답 참고]\n" + "\n".join(f"  - {k}" for k in keys))
+    out("")
+    return {**row, "human_pass": _ask(f"  {PASS_QUESTION} > ", PASS_INPUT, read)}
 
 
 def keys_for(qid: str, bank: dict) -> tuple[str, list[str]]:
@@ -65,27 +86,42 @@ def main(argv=None, read=input, out=print) -> int:
     p.add_argument("--split", choices=ds.SPLITS)
     p.add_argument("--redo", nargs="*", default=[], help="다시 채울 답변 id")
     p.add_argument("--data", default=ds.DEFAULT_PATH)
+    p.add_argument("--pass-only", action="store_true", help="합격 여부만 묻는다 (핵심별 채점은 비워 둔 채)")
     a = p.parse_args(argv)
     rows = ds.load(a.data)
     bank = {q["id"]: q for q in interview.load_bank("cs_basic")}
+    unfinished = (lambda r: not ds.labeled(r)) if a.pass_only else \
+        (lambda r: not ds.labeled(r) or None in r["human_keys"])
     todo = [i for i, r in enumerate(rows)
             if (not a.split or r["split"] == a.split)
-            and (r["id"] in a.redo or (not a.redo and (not ds.labeled(r) or None in r["human_keys"])))]
-    done = 0
+            and (r["id"] in a.redo or (not a.redo and unfinished(r)))]
+    shown = {}  # 질문 제목·핵심을 미리 찾아 두고, 못 찾는 답변은 목록에서 뺀다 (b로 돌아갈 때 막히지 않게)
     for i in todo:
         try:
-            title, keys = keys_for(rows[i]["question"], bank)
-            rows[i] = label_row(rows[i], title, keys, read, out)
+            shown[i] = keys_for(rows[i]["question"], bank)
+        except ds.DatasetError as e:
+            out(f"  {rows[i]['id']} 건너뜀: {e}")
+    todo = [i for i in todo if i in shown]
+    ask_row = label_pass if a.pass_only else label_row
+    saved, pos = set(), 0
+    while pos < len(todo):
+        i = todo[pos]
+        try:
+            title, keys = shown[i]
+            rows[i] = ask_row(rows[i], title, keys, read, out)
             ds.save(rows, a.data)
-            done += 1
+            saved.add(rows[i]["id"])
+            pos += 1
+        except Back:  # 이전 답변을 다시 묻는다 (이미 저장한 값은 새 입력으로 바뀜)
+            if pos == 0:
+                out("  첫 답변이라 돌아갈 곳이 없어요.")
+            pos = max(0, pos - 1)
         except Skip:
-            continue
+            pos += 1
         except Stop:
             break
-        except ds.DatasetError as e:
-            out(f"  건너뜀: {e}")
-    out(f"\n저장함: {done}개. 진행 상황 {ds.progress(rows)}")
-    return done
+    out(f"\n저장함: {len(saved)}개. 진행 상황 {ds.progress(rows)}")
+    return len(saved)
 
 
 if __name__ == "__main__":
