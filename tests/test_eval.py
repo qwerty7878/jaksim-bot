@@ -279,7 +279,7 @@ def test_v2_grader_records_key_verdicts_and_scores_in_code(tmp_path, monkeypatch
 
     def ask(prompt, spec, used):
         specs.append(spec)
-        return {"key_status": ["충족", "충족", "부분"],
+        return {"key_status": ["충족", "충족", "핵심만"],
                 "key_evidence": ["연속 메모리라 접근이 O(1)", "따라가야 해서 O(N)", "답변에 없는 근거 문장"],
                 "wrong_claims": [], "good": "", "model_answer": "", "followup": ""}
 

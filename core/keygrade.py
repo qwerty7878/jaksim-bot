@@ -7,11 +7,14 @@ AI는 채점 핵심마다 충족/부분/미충족과 답변 속 근거 구절만
 
 import re
 
-PROMPT_VERSION = "keys-v1"
-STATUSES = ("충족", "부분", "미충족")
+PROMPT_VERSION = "keys-v2"
+# keys-v1(충족/부분/미충족)은 '부분'이 너무 넓어, 핵심은 맞고 세부만 빠진 답과 용어만 말한 답을 구분하지 못했다.
+STATUSES = ("충족", "핵심만", "모호", "미충족")
 
 # 판정 → 점수 비율. 총점 = 100 × 평균 − 틀린 설명 감점
-CREDIT = {"충족": 1.0, "부분": 0.5, "미충족": 0.0}
+CREDIT = {"충족": 1.0, "핵심만": 0.8, "모호": 0.3, "미충족": 0.0}
+# 평균에 넣을 핵심 수: "all" = 전부, "best_n_minus_1" = 잘 다룬 순으로 max(2, n−1)개 (깊이 있는 핵심 하나는 빠져도 됨)
+COUNT_RULE = "all"
 WRONG_PENALTY = 25   # 근거가 확인된 틀린 설명 하나당
 MAX_WRONG_COUNTED = 2
 
@@ -33,9 +36,10 @@ def build_prompt(track: str, question: str, keys: list[str], answer: str) -> str
 {answer}
 
 [판정 규칙]
-- key_status: 채점 핵심 순서대로 정확히 {len(keys)}개. 각각 "충족", "부분", "미충족" 중 하나.
-  충족 = 핵심의 뜻을 정확히 설명했다 (표현은 달라도 된다).
-  부분 = 일부만 맞게 말했거나 모호하게 말했다.
+- key_status: 채점 핵심 순서대로 정확히 {len(keys)}개. 각각 "충족", "핵심만", "모호", "미충족" 중 하나.
+  충족 = 핵심의 뜻을 정확하고 구체적으로 설명했다 (표현은 달라도 된다).
+  핵심만 = 핵심 주장 자체는 정확하게 말했지만 세부(수치·이유·구체적 이름)가 빠졌다.
+  모호 = 관련 용어나 막연한 표현만 있고, 핵심 주장을 정확히 말했다고 보기 어렵다.
   미충족 = 말하지 않았거나 틀리게 말했다.
 - key_evidence: 채점 핵심 순서대로 정확히 {len(keys)}개. 판정의 근거가 된 지원자 답변 속 구절을 글자 그대로 복사한다 (고치거나 요약하지 말 것). 미충족이면 빈 문자열.
 - wrong_claims: 지원자 답변에서 사실과 다른 설명을 글자 그대로 복사한 구절 목록 (없으면 빈 배열). 사소한 표현 차이나 빠진 내용은 넣지 않는다.
@@ -78,11 +82,20 @@ def score(result: dict, keys: list[str], answer: str) -> dict:
             s = "미충족"
         statuses.append(s)
     wrong = [w for w in (result.get("wrong_claims") or []) if quoted_in(w, answer)]
-    coverage = sum(CREDIT[s] for s in statuses) / len(keys) if keys else 0.0
+    coverage = credit_mean(statuses)
     total = round(100 * coverage) - WRONG_PENALTY * min(len(wrong), MAX_WRONG_COUNTED)
     return {"score": max(0, min(100, total)), "statuses": statuses, "raw_statuses": raw_statuses,
             "unverified": unverified, "wrong": len(wrong),
             "wrong_unverified": len(result.get("wrong_claims") or []) - len(wrong)}
+
+
+def credit_mean(statuses: list[str], rule: str | None = None) -> float:
+    credits = sorted((CREDIT.get(s, 0.0) for s in statuses), reverse=True)
+    if not credits:
+        return 0.0
+    if (rule or COUNT_RULE) == "best_n_minus_1":
+        credits = credits[:max(2, len(credits) - 1)]
+    return sum(credits) / len(credits)
 
 
 def to_grade_result(result: dict, keys: list[str], answer: str) -> dict:

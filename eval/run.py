@@ -183,7 +183,7 @@ def environment() -> dict:
     env["defaults"] = {"openai_model": review.OPENAI_DEFAULT_MODEL, "gemini_model": review.DEFAULT_MODEL,
                        "gemini_fallback": review.FALLBACK_MODEL, "pass_score": interview.PASS_SCORE,
                        "deadline_seconds": review.AI_DEADLINE}
-    env["keygrade"] = {"prompt": keygrade.PROMPT_VERSION, "credit": keygrade.CREDIT,
+    env["keygrade"] = {"prompt": keygrade.PROMPT_VERSION, "credit": keygrade.CREDIT, "count_rule": keygrade.COUNT_RULE,
                        "wrong_penalty": keygrade.WRONG_PENALTY, "max_wrong_counted": keygrade.MAX_WRONG_COUNTED}
     return env
 

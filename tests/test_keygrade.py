@@ -21,12 +21,12 @@ def test_quoted_in_ignores_spacing_and_punctuation_but_not_made_up_text():
 
 
 def test_score_is_computed_in_code_and_unverified_evidence_is_missed():
-    res = {"key_status": ["충족", "부분", "충족"],
+    res = {"key_status": ["충족", "핵심만", "충족"],
            "key_evidence": ["인덱스 접근이 O(1)입니다", "처음부터 따라가야 해서 O(N)", "캐시 지역성이 좋아 빠릅니다"],
            "wrong_claims": []}
     s = kg.score(res, KEYS, ANSWER)
-    assert s["statuses"] == ["충족", "부분", "미충족"] and s["unverified"] == [2]
-    assert s["score"] == round(100 * 1.5 / 3)  # 50
+    assert s["statuses"] == ["충족", "핵심만", "미충족"] and s["unverified"] == [2]
+    assert s["score"] == round(100 * 1.8 / 3)  # 60
 
 
 def test_wrong_claims_penalized_only_when_quoted_and_capped():
@@ -72,3 +72,9 @@ def test_submit_answer_uses_key_grader_only_with_env(monkeypatch):
     interview.submit_answer("42", "personality", "저는 " + "문제를 끝까지 추적하는 개발자입니다. " * 2,
                             Repo(items()), None, ask, D, "t")
     assert specs[-1] == interview.GRADE_SPEC
+
+
+def test_count_rule_best_n_minus_1_drops_one_weakest_key():
+    assert kg.credit_mean(["핵심만", "핵심만", "미충족"], "all") == 1.6 / 3
+    assert abs(kg.credit_mean(["핵심만", "핵심만", "미충족"], "best_n_minus_1") - 0.8) < 1e-9
+    assert kg.credit_mean(["모호", "미충족"], "best_n_minus_1") == 0.15  # 핵심 2개면 둘 다 센다
