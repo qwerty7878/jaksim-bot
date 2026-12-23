@@ -77,22 +77,32 @@ def prepare(rows: list[dict], questions: Questions) -> dict:
     return prompts
 
 
-def grade_calls(rows: list[dict], prompts: dict, ask, repeats: int, log=print) -> list[dict]:
+RATE_LIMIT_WAITS = (10, 20, 40)  # 모든 AI가 호출 한도에 걸리면 이만큼 쉬고 같은 답변을 다시 채점
+
+
+def grade_calls(rows: list[dict], prompts: dict, ask, repeats: int, log=print, sleep=None) -> list[dict]:
     """답변마다 repeats번 채점. 답변 원문·AI 피드백은 기록하지 않는다"""
     calls = []
     for run in range(repeats):  # 같은 답변을 연달아 부르지 않도록 바깥 반복을 회차로
         for r in rows:
             item, prompt = prompts[r["id"]]
-            used = {}
-            started = time.monotonic()
-            result, error = None, None
-            try:
-                result = ask(prompt, spec=interview.GRADE_SPEC, used=used)
-            except review.ReviewError as e:
-                error = e.code
-            except Exception as e:  # 운영(submit_answer)도 모든 예외를 '채점 실패'로 처리한다
-                error = type(e).__name__
-            seconds = time.monotonic() - started
+            waits = list(RATE_LIMIT_WAITS)
+            while True:
+                used = {}
+                started = time.monotonic()
+                result, error = None, None
+                try:
+                    result = ask(prompt, spec=interview.GRADE_SPEC, used=used)
+                except review.ReviewError as e:
+                    error = e.code
+                except Exception as e:  # 운영(submit_answer)도 모든 예외를 '채점 실패'로 처리한다
+                    error = type(e).__name__
+                seconds = time.monotonic() - started
+                if error != "rate_limited" or not waits:
+                    break
+                wait = waits.pop(0)
+                log(f"  {r['id']} 호출 한도 → {wait}초 뒤 다시")
+                (sleep or time.sleep)(wait)
             view = interview.grade_view(item["track"], item["title"], result if isinstance(result, dict) else None)
             calls.append({"row": r["id"], "run": run, "score": view["score"],
                           "passed": view["passed"] if view["score"] is not None else None,

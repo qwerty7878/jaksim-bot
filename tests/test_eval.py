@@ -239,3 +239,19 @@ def test_rescore_baseline_refuses_partial_results(tmp_path, monkeypatch):
     assert rescore.main(["--latest", "dev", "--data", path], log=lambda *a: None)["pass_agreement"] == 1.0
     with pytest.raises(SystemExit):
         rescore.main(["--latest", "dev", "--data", path, "--save-baseline"], log=lambda *a: None)
+
+
+def test_rate_limited_call_waits_and_retries(tmp_path, monkeypatch):
+    monkeypatch.setattr(run, "RESULTS_DIR", str(tmp_path / "results"))
+    path = write(tmp_path, [row("d1")])
+    tries, waits = iter([run.review.ReviewError("rate_limited"), run.review.ReviewError("rate_limited"), None]), []
+
+    def ask(prompt, spec, used):
+        e = next(tries)
+        if e:
+            raise e
+        return {"score": 80}
+
+    monkeypatch.setattr(run.time, "sleep", waits.append)
+    s = run.main(["--split", "dev", "--repeats", "1", "--data", path, "--yes"], ask=ask, log=lambda *a: None)
+    assert waits == [10, 20] and s["metrics"]["failed_calls"] == 0
