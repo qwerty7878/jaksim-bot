@@ -6,11 +6,12 @@
 import base64
 import json
 import os
+import time
 import urllib.error
 import urllib.request
 
-from core.review import (GEMINI_URL, OPENAI_DEFAULT_MODEL, OPENAI_URL, ReviewError, available_providers,
-                         gemini_schema, openai_schema)
+from core.review import (AI_DEADLINE, GEMINI_URL, OPENAI_DEFAULT_MODEL, OPENAI_URL, ReviewError, _budget,
+                         available_providers, gemini_schema, openai_schema)
 
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
 
@@ -52,11 +53,19 @@ def _gemini(prompt: str, image: bytes, mime: str, spec: dict, timeout: float) ->
     return json.loads(data["candidates"][0]["content"]["parts"][0]["text"])
 
 
-def ask_vision(prompt: str, image: bytes, mime: str, spec: dict, timeout: float = 40.0) -> dict:
+def ask_vision(prompt: str, image: bytes, mime: str, spec: dict, timeout: float = 40.0,
+               deadline: float | None = None) -> dict:
+    """AI를 차례로 시도하되 모두 합쳐 deadline(기본 AI_DEADLINE)초를 넘기지 않는다"""
+    deadline_at = time.monotonic() + (AI_DEADLINE if deadline is None else deadline)
     last = ReviewError("no_provider", "AI 키가 없음")
     for name in available_providers():
         try:
-            return (_openai if name == "openai" else _gemini)(prompt, image, mime, spec, timeout)
+            attempt = _budget(timeout, deadline_at)
+        except ReviewError as e:
+            last = e
+            break
+        try:
+            return (_openai if name == "openai" else _gemini)(prompt, image, mime, spec, attempt)
         except (urllib.error.URLError, TimeoutError, KeyError, IndexError, ValueError) as e:
             print(json.dumps({"level": "warn", "vision": name, "error": repr(e)[:200]}))
             last = ReviewError("vision_failed", repr(e))

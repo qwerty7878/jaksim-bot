@@ -21,6 +21,22 @@ DEFAULT_MODEL = "gemini-flash-lite-latest"  # 모델은 GEMINI_MODEL 환경변�
 FALLBACK_MODEL = os.environ.get("GEMINI_FALLBACK_MODEL", "gemini-flash-latest")
 
 
+# 한 번의 AI 요청(여러 모델·재시도 포함)에 쓰는 총 시간. Lambda 제한 90초 안에서
+# 노션 조회(최대 ~16초)와 디스코드 전송(최대 ~20초)까지 끝나도록 잡는다.
+AI_DEADLINE = float(os.environ.get("AI_DEADLINE_SECONDS", "45"))
+MIN_ATTEMPT_SECONDS = 3.0  # 남은 시간이 이보다 적으면 새로 시도하지 않는다
+
+
+def _budget(timeout: float, deadline_at: float | None) -> float:
+    """이번 시도에 쓸 타임아웃: 원래 값과 남은 시간 중 작은 것. 시간이 없으면 timeout 오류"""
+    if deadline_at is None:
+        return timeout
+    left = deadline_at - time.monotonic()
+    if left < MIN_ATTEMPT_SECONDS:
+        raise ReviewError("timeout", f"deadline ({left:.1f}s left)")
+    return min(timeout, left)
+
+
 class ReviewError(Exception):
     def __init__(self, code: str, detail: str = ""):
         super().__init__(f"{code}: {detail}")
@@ -127,7 +143,8 @@ def openai_schema(spec: dict) -> dict:
             "additionalProperties": False}
 
 
-def _ask_once(prompt: str, api_key: str, model: str, timeout: float, schema: dict | None = None) -> dict:
+def _ask_once(prompt: str, api_key: str, model: str, timeout: float, schema: dict | None = None,
+              deadline_at: float | None = None) -> dict:
     url = GEMINI_URL.format(model=model)
     config = {"responseMimeType": "application/json", "responseSchema": schema or SCHEMA, "temperature": 0.3}
     body = {"contents": [{"parts": [{"text": prompt}]}], "generationConfig": config}
@@ -135,17 +152,19 @@ def _ask_once(prompt: str, api_key: str, model: str, timeout: float, schema: dic
         config["thinkingConfig"] = {"thinkingLevel": THINKING_LEVEL}
     started = time.monotonic()
     try:
-        return _post(url, api_key, body, timeout)
+        return _post(url, api_key, body, _budget(timeout, deadline_at))
     except urllib.error.HTTPError as e:
         # 모델이 thinkingLevel을 모르면 400 -> 생각 설정 없이 한 번 더
         if e.code == 400 and "thinkingConfig" in config:
             config.pop("thinkingConfig")
-            return _post(url, api_key, body, max(5.0, timeout - (time.monotonic() - started)))
+            return _post(url, api_key, body,
+                         _budget(max(5.0, timeout - (time.monotonic() - started)), deadline_at))
         raise
 
 
 def ask_gemini(prompt: str, api_key: str | None = None, model: str | None = None, timeout: float = 30.0,
-               sleep=time.sleep, spec: dict | None = None) -> dict:
+               sleep=time.sleep, spec: dict | None = None, deadline_at: float | None = None) -> dict:
+    """deadline_at: time.monotonic() 기준 마감 시각. 재시도·대체 모델까지 이 시각을 넘기지 않는다"""
     api_key = api_key or os.environ["GEMINI_API_KEY"]
     model = model or os.environ.get("GEMINI_MODEL") or DEFAULT_MODEL
     # 붐빌 때(500/503): 같은 모델 한 번 더 -> 가벼운 모델로 한 번 더
@@ -153,7 +172,7 @@ def ask_gemini(prompt: str, api_key: str | None = None, model: str | None = None
     started = time.monotonic()
     for i, m in enumerate(attempts):
         try:
-            data = _ask_once(prompt, api_key, m, timeout, gemini_schema(spec) if spec else None)
+            data = _ask_once(prompt, api_key, m, timeout, gemini_schema(spec) if spec else None, deadline_at)
             break
         except urllib.error.HTTPError as e:
             detail = e.read().decode(errors="replace")[:300]
@@ -210,7 +229,7 @@ def _openai_post(body: dict, api_key: str, timeout: float) -> dict:
 
 
 def ask_openai(prompt: str, api_key: str | None = None, model: str | None = None, timeout: float = 45.0,
-               spec: dict | None = None) -> dict:
+               spec: dict | None = None, deadline_at: float | None = None) -> dict:
     api_key = api_key or os.environ["OPENAI_API_KEY"]
     model = model or os.environ.get("OPENAI_MODEL") or OPENAI_DEFAULT_MODEL
     body = {
@@ -224,12 +243,13 @@ def ask_openai(prompt: str, api_key: str | None = None, model: str | None = None
     started = time.monotonic()
     try:
         try:
-            data = _openai_post(body, api_key, timeout)
+            data = _openai_post(body, api_key, _budget(timeout, deadline_at))
         except urllib.error.HTTPError as e:
             # 모델이 reasoning_effort를 모르면 400 -> 빼고 한 번 더
             if e.code == 400 and "reasoning_effort" in body:
                 body.pop("reasoning_effort")
-                data = _openai_post(body, api_key, max(5.0, timeout - (time.monotonic() - started)))
+                data = _openai_post(body, api_key,
+                                    _budget(max(5.0, timeout - (time.monotonic() - started)), deadline_at))
             else:
                 raise
     except urllib.error.HTTPError as e:
@@ -261,15 +281,19 @@ def available_providers() -> list[str]:
     return [p for p in order if p in PROVIDERS and os.environ.get(PROVIDERS[p][0])]
 
 
-def ask_ai(prompt: str, providers: list[str] | None = None, deadline: float = 70.0, spec: dict | None = None) -> dict:
-    """spec: 응답 형식 {"키": "integer|string|array"}. 없으면 코드 리뷰 형식"""
-    started = time.monotonic()
+def ask_ai(prompt: str, providers: list[str] | None = None, deadline: float | None = None,
+           spec: dict | None = None) -> dict:
+    """spec: 응답 형식 {"키": "integer|string|array"}. 없으면 코드 리뷰 형식.
+    deadline: 모든 AI·재시도를 합친 최대 대기 시간(초). 각 요청의 타임아웃을 남은 시간 안으로 줄인다"""
+    deadline_at = time.monotonic() + (AI_DEADLINE if deadline is None else deadline)
     last = ReviewError("no_provider", "AI 키가 없음")
     for name in (providers if providers is not None else available_providers()):
-        if time.monotonic() - started > deadline:
+        if deadline_at - time.monotonic() < MIN_ATTEMPT_SECONDS:
+            last = ReviewError("timeout", "deadline")
             break
         try:
-            return PROVIDERS[name][1](prompt, spec=spec) if spec else PROVIDERS[name][1](prompt)
+            kw = {"spec": spec} if spec else {}
+            return PROVIDERS[name][1](prompt, deadline_at=deadline_at, **kw)
         except ReviewError as e:
             print(json.dumps({"level": "warn", "provider": name, "error": e.code}))
             last = e  # 어떤 이유든 다음 AI로 넘어간다

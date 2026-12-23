@@ -4,6 +4,8 @@ import json
 import os
 import sys
 
+import pytest
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "tests"))
@@ -229,11 +231,11 @@ def test_ask_ai_falls_through_providers(monkeypatch):
     monkeypatch.delenv("AI_PROVIDERS", raising=False)
     calls = []
 
-    def gpt(prompt):
+    def gpt(prompt, deadline_at=None):
         calls.append("openai")
         raise review.ReviewError("busy")
 
-    def gem(prompt):
+    def gem(prompt, deadline_at=None):
         calls.append("gemini")
         return {"complexity": "ok"}
 
@@ -245,3 +247,73 @@ def test_ask_ai_falls_through_providers(monkeypatch):
     assert review.available_providers() == ["gemini", "openai"]
     monkeypatch.delenv("GEMINI_API_KEY")
     assert review.available_providers() == ["openai"]
+
+
+class _Clock:
+    """가짜 시계: 요청이 타임아웃까지 응답하지 않는 상황을 즉시 흉내 낸다"""
+    def __init__(self):
+        self.now = 1000.0
+        self.timeouts = []
+
+    def monotonic(self):
+        return self.now
+
+    def hang(self, timeout):
+        self.timeouts.append(timeout)
+        self.now += timeout
+        raise TimeoutError("The read operation timed out")
+
+
+def test_ask_ai_total_wait_stays_within_deadline(monkeypatch):
+    """GPT·Gemini·대체 모델이 모두 멈춰도 전체 대기가 AI_DEADLINE을 넘지 않는다 (Lambda 90초 제한)"""
+    import time as time_mod
+    from core import review
+    clock = _Clock()
+    monkeypatch.setattr(time_mod, "monotonic", clock.monotonic)
+    monkeypatch.setenv("OPENAI_API_KEY", "k")
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+    monkeypatch.setattr(review, "_openai_post", lambda body, key, timeout: clock.hang(timeout))
+    monkeypatch.setattr(review, "_post", lambda url, key, body, timeout: clock.hang(timeout))
+    start = clock.now
+    with pytest.raises(ReviewError) as e:
+        review.ask_ai("p", spec={"score": "integer"})
+    assert e.value.code == "timeout"
+    assert clock.now - start <= review.AI_DEADLINE
+    assert review.AI_DEADLINE + 16 + 20 < 90  # 노션 조회·디스코드 전송까지 더해도 Lambda 제한 안
+
+
+def test_ask_ai_deadline_when_gpt_busy_and_gemini_hangs(monkeypatch):
+    import io
+    import time as time_mod
+    import urllib.error
+    from core import review
+    clock = _Clock()
+    monkeypatch.setattr(time_mod, "monotonic", clock.monotonic)
+    monkeypatch.setenv("OPENAI_API_KEY", "k")
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+
+    def busy(body, key, timeout):
+        clock.now += 1
+        raise urllib.error.HTTPError("u", 503, "busy", {}, io.BytesIO(b"busy"))
+
+    monkeypatch.setattr(review, "_openai_post", busy)
+    monkeypatch.setattr(review, "_post", lambda url, key, body, timeout: clock.hang(timeout))
+    start = clock.now
+    with pytest.raises(ReviewError):
+        review.ask_ai("p", spec={"score": "integer"})
+    assert clock.now - start <= review.AI_DEADLINE and len(clock.timeouts) >= 1
+
+
+def test_ask_vision_total_wait_stays_within_deadline(monkeypatch):
+    import time as time_mod
+    from core import review, vision
+    clock = _Clock()
+    monkeypatch.setattr(time_mod, "monotonic", clock.monotonic)
+    monkeypatch.setenv("OPENAI_API_KEY", "k")
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+    monkeypatch.setattr(vision, "_post", lambda url, body, headers, timeout: clock.hang(timeout))
+    start = clock.now
+    with pytest.raises(ReviewError):
+        vision.ask_vision("p", b"img", "image/png", {"ok": "string"})
+    assert clock.now - start <= review.AI_DEADLINE
+
