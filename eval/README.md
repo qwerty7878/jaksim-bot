@@ -80,3 +80,16 @@ python -m eval.run --split test --final --yes --save-baseline  # test 기준값:
 | `failed_calls` / `errors` | 채점에 실패한 호출 수와 오류 종류 |
 
 `human_keys`(핵심별 충족 여부)는 1단계 채점기가 핵심별 판정을 내지 않아 아직 지표에 쓰지 않는다. 2단계(항목별 채점)에서 쓴다.
+
+## 해설 검색 실험 (3단계, `eval/rag/`)
+
+불합격 답변에 붙일 해설의 근거 문단을 찾는 검색을 로컬에서 비교한다. 운영(Lambda)에는 들어가지 않는다.
+
+- 자료: MIT 라이선스 저장소 두 곳만 ([SOURCES.md](rag/SOURCES.md)). 원문·임베딩·후보·정답 표시는 `eval/rag_data/`(git 제외)에만 둔다.
+- 환경: `python3 -m venv .venv-eval && .venv-eval/bin/pip install -r requirements-rag.txt` (모델 `BAAI/bge-m3` 는 처음 실행 때 약 2.3GB 내려받음)
+- 자료 받기: 두 저장소를 `eval/rag_data/src/` 에 clone 하고 SOURCES.md의 커밋으로 맞춘다.
+- 만들기: `.venv-eval/bin/python -m eval.rag.build` → 제목 단위 구역으로 나누고, 같은 파일의 이어진 구역을 묶어
+  청크 A(300자)·B(800자) 두 가지로 임베딩(LangChain `InMemoryVectorStore`). 핵심마다 두 설정의 상위 3개 구역,
+  키워드 검색(BM25) 상위 구역, 구역 단위 임베딩 상위 구역을 모아 정답 후보를 만든다.
+- 정답 표시: `python3 -m eval.rag.label` (표준 라이브러리만). 후보는 섞인 순서로 제목과 본문 일부만 보이고 검색 방식·순위는 숨긴다.
+- 핵심 20개는 `eval/rag/keys.json`. 정답은 구역 단위라 청크 크기와 무관하게 채점한다: 상위 3개 청크 중 하나라도 정답 구역에 걸치면 적중.

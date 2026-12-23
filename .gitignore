@@ -21,3 +21,7 @@ out.json
 # 평가 데이터(답변 원문)와 실행 결과는 레포가 공개라 올리지 않는다. 형식은 eval/dataset.example.jsonl
 eval/dataset.jsonl
 eval/results/
+
+# 3단계 해설 검색 실험: 별도 가상환경, 원문·임베딩·후보(원문 발췌 포함)는 올리지 않는다
+.venv-eval/
+eval/rag_data/

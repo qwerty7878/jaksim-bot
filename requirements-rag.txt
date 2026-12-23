@@ -1,0 +1,7 @@
+# 3단계 해설 검색 실험 전용 (eval/rag). Lambda 빌드에는 들어가지 않는다.
+# python3 -m venv .venv-eval && .venv-eval/bin/pip install -r requirements-rag.txt
+langchain-core>=0.3
+langchain-text-splitters>=0.3
+langchain-huggingface>=0.1
+sentence-transformers>=3
+pytest
