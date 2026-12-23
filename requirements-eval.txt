@@ -1,0 +1,4 @@
+# 로컬 평가 도구(eval/) 전용. Lambda 빌드(scripts/build.sh)는 core·channels·data만 복사하므로 여기 패키지는 배포되지 않는다.
+# 1단계(채점기 측정)는 운영 코드와 같은 표준 라이브러리 HTTP 호출만 써서 추가 패키지가 없다.
+# 테스트: pip install pytest
+pytest

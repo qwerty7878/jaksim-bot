@@ -1,0 +1,154 @@
+"""평가 도구(eval/): 데이터 형식 검사 · 지표 · 측정 흐름 (AI 호출 없이)"""
+import json
+import os
+import sys
+
+import pytest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+
+from eval import dataset as ds  # noqa: E402
+from eval import label, run  # noqa: E402
+from eval.metrics import summarize  # noqa: E402
+
+
+def row(rid="d001", split="dev", q="cs_basic:1", passed=None, keys=None, answer="배열은 연속 메모리라 접근이 O(1)입니다."):
+    return {"id": rid, "split": split, "question": q, "answer": answer,
+            "human_keys": keys if keys is not None else [None, None, None], "human_pass": passed}
+
+
+def write(tmp_path, rows):
+    p = tmp_path / "dataset.jsonl"
+    p.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+    return str(p)
+
+
+def test_example_file_is_valid_and_dataset_is_gitignored():
+    with open(os.path.join(ROOT, "eval", "dataset.example.jsonl"), encoding="utf-8") as f:
+        ds.validate([json.loads(line) for line in f if line.strip()])
+    ignore = open(os.path.join(ROOT, ".gitignore"), encoding="utf-8").read().split()
+    assert "eval/dataset.jsonl" in ignore and "eval/results/" in ignore
+
+
+def test_build_script_does_not_package_eval():
+    build = open(os.path.join(ROOT, "scripts", "build.sh"), encoding="utf-8").read()
+    assert "eval" not in build and "requirements-eval" not in build
+
+
+@pytest.mark.parametrize("bad, msg", [
+    ({"split": "train"}, "split"),
+    ({"question": "cs:1"}, "question"),
+    ({"human_pass": "yes"}, "human_pass"),
+    ({"human_keys": ["좋음", None, None]}, "human_keys"),
+    ({"answer": " "}, "answer"),
+])
+def test_validate_rejects_bad_rows(bad, msg):
+    with pytest.raises(ds.DatasetError, match=msg):
+        ds.validate([{**row(), **bad}])
+
+
+def test_validate_rejects_same_question_in_dev_and_test_and_wrong_key_count():
+    with pytest.raises(ds.DatasetError, match="dev와 test"):
+        ds.validate([row("d1"), row("t1", split="test")])
+    with pytest.raises(ds.DatasetError, match="개수"):
+        ds.validate([row(keys=[None, None])], {"cs_basic:1": 3})
+    with pytest.raises(ds.DatasetError, match="중복"):
+        ds.validate([row("d1"), row("d1", q="cs_basic:2")])
+
+
+def test_summarize_metrics():
+    calls = [  # d1: 사람 합격, AI 80·60·80 / d2: 사람 불합격, AI 50·50·실패 / d3: 사람 미채점
+        {"row": "d1", "score": 80, "passed": True, "seconds": 2.0},
+        {"row": "d1", "score": 60, "passed": False, "seconds": 4.0},
+        {"row": "d1", "score": 80, "passed": True, "seconds": 3.0},
+        {"row": "d2", "score": 50, "passed": False, "seconds": 1.0},
+        {"row": "d2", "score": 50, "passed": False, "seconds": 5.0},
+        {"row": "d2", "score": None, "passed": None, "seconds": 45.0, "error": "timeout"},
+        {"row": "d3", "score": 90, "passed": True, "seconds": 2.0},
+    ]
+    m = summarize(calls, {"d1": True, "d2": False, "d3": None})
+    assert m["calls"] == 7 and m["failed_calls"] == 1 and m["errors"] == {"timeout": 1}
+    assert m["labeled_calls"] == 5 and m["pass_agreement"] == 0.8  # d1의 60점 한 번만 틀림
+    assert m["pass_agreement_majority"] == 1.0
+    assert m["false_fail_calls"] == 1 and m["false_pass_calls"] == 0
+    assert m["pass_flip_rows"] == 1
+    assert m["score_std_max"] == 9.43 and m["score_std_mean"] == 4.71  # pstdev(80,60,80), pstdev(50,50)
+    assert m["score_range_mean"] == 10.0
+    assert m["seconds_mean"] == 2.83 and m["seconds_p50"] == 2.0 and m["seconds_p95"] == 5.0  # 실패 호출 제외
+
+
+def test_test_split_needs_final_and_dry_run_makes_no_calls(tmp_path, capsys):
+    path = write(tmp_path, [row(), row("t1", split="test", q="cs_basic:2")])
+    with pytest.raises(SystemExit):
+        run.main(["--split", "test", "--data", path], ask=lambda *a, **k: pytest.fail("호출되면 안 됨"))
+    assert "--final" in capsys.readouterr().err
+    logs = []
+    assert run.main(["--split", "dev", "--data", path], ask=lambda *a, **k: pytest.fail("호출되면 안 됨"),
+                    log=logs.append) is None
+    assert "호출 5번" in logs[0]
+
+
+def test_run_uses_production_prompt_and_saves_baseline(tmp_path, monkeypatch):
+    monkeypatch.setattr(run, "RESULTS_DIR", str(tmp_path / "results"))
+    monkeypatch.setattr(run, "BASELINE_DIR", str(tmp_path / "baselines"))
+    path = write(tmp_path, [row("d1", passed=True), row("d2", q="cs_basic:3", passed=False,
+                                                         answer="스택은 LIFO, 큐는 FIFO 구조입니다. 끝.")])
+    prompts, scores = [], iter([85, 40, 65, 40])
+
+    def ask(prompt, spec, used):
+        prompts.append(prompt)
+        used["provider"] = "fake"
+        return {"score": next(scores), "good": "", "missing": [], "model_answer": "", "followup": ""}
+
+    summary = run.main(["--split", "dev", "--repeats", "2", "--data", path, "--yes", "--save-baseline"],
+                       ask=ask, log=lambda *a: None)
+    assert len(prompts) == 4 and "CS 기본기" in prompts[0] and "배열과 연결 리스트" in prompts[0]
+    assert summary["metrics"]["pass_agreement"] == 0.75 and summary["grader"] == run.GRADER
+    base = json.load(open(tmp_path / "baselines" / "dev.json", encoding="utf-8"))
+    assert base["rows"]["d1"] == {"human_pass": True, "scores": [85, 65], "errors": 0}
+    assert "answer" not in json.dumps(base["rows"])  # 기준값에는 답변 원문이 없다
+    result = next((tmp_path / "results").iterdir()).read_text(encoding="utf-8")
+    assert "LIFO" not in result and "배열은 연속" not in result
+
+    with pytest.raises(SystemExit):  # 이미 있는 기준값은 --overwrite 없이 덮어쓰지 않는다
+        run.main(["--split", "dev", "--data", path, "--yes", "--save-baseline"], ask=ask, log=lambda *a: None)
+
+
+def test_baseline_requires_all_human_labels(tmp_path):
+    path = write(tmp_path, [row("d1", passed=True), row("d2", q="cs_basic:3")])
+    with pytest.raises(SystemExit):
+        run.main(["--split", "dev", "--data", path, "--yes", "--save-baseline"],
+                 ask=lambda *a, **k: pytest.fail("호출되면 안 됨"), log=lambda *a: None)
+
+
+def test_failed_ai_call_is_recorded_not_raised(tmp_path, monkeypatch):
+    monkeypatch.setattr(run, "RESULTS_DIR", str(tmp_path / "results"))
+    path = write(tmp_path, [row("d1", passed=True)])
+
+    def broken(prompt, spec, used):
+        raise run.review.ReviewError("timeout")
+
+    s = run.main(["--split", "dev", "--repeats", "1", "--data", path, "--yes"], ask=broken, log=lambda *a: None)
+    assert s["metrics"]["failed_calls"] == 1 and s["metrics"]["errors"] == {"timeout": 1}
+
+
+def test_recording_ask_reports_provider_and_restores(monkeypatch):
+    monkeypatch.setitem(run.review.PROVIDERS, "openai", ("OPENAI_API_KEY", lambda p, **k: (_ for _ in ()).throw(
+        run.review.ReviewError("busy"))))
+    monkeypatch.setitem(run.review.PROVIDERS, "gemini", ("GEMINI_API_KEY", lambda p, **k: {"score": 1}))
+    monkeypatch.setenv("OPENAI_API_KEY", "k")
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+    before = dict(run.review.PROVIDERS)
+    used = {}
+    assert run.recording_ask("p", {"score": "integer"}, used) == {"score": 1}
+    assert used == {"provider": "gemini", "tries": 2} and run.review.PROVIDERS == before
+
+
+def test_label_cli_fills_and_saves(tmp_path):
+    path = write(tmp_path, [row("d1"), row("d2", q="cs_basic:3")])
+    answers = iter(["y", "p", "x", "n", "y", "s"])  # d1: 충족·부분·(잘못 입력)·미충족·합격 / d2 건너뜀
+    done = label.main(["--data", path], read=lambda prompt: next(answers), out=lambda *a: None)
+    rows = ds.load(path)
+    assert done == 1 and rows[0]["human_keys"] == ["충족", "부분", "미충족"] and rows[0]["human_pass"] is True
+    assert rows[1]["human_pass"] is None

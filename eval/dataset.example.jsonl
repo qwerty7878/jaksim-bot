@@ -1,0 +1,3 @@
+{"id": "d001", "split": "dev", "question": "cs_basic:1", "answer": "(면접에서 말하듯 쓴 답변 원문. 실제 데이터는 eval/dataset.jsonl 에 두고 git에 올리지 않는다)", "human_keys": [null, null, null], "human_pass": null, "source": "예: 직접 작성 / 스터디원 동의 받은 답변", "note": ""}
+{"id": "d002", "split": "dev", "question": "cs_basic:1", "answer": "(사람 채점을 마친 줄의 모양)", "human_keys": ["충족", "부분", "미충족"], "human_pass": false, "source": "", "note": "핵심 2의 시간 복잡도를 말하지 않음"}
+{"id": "t001", "split": "test", "question": "cs_advanced:12", "answer": "(CS 심화는 노션 질문 DB의 번호. human_keys는 그 페이지 3줄 요약 순서)", "human_keys": [null, null, null], "human_pass": null, "source": "", "note": ""}
