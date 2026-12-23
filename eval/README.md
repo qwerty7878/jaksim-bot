@@ -11,6 +11,7 @@
 | `dataset.example.jsonl` | 포함 | 형식 예시 |
 | `results/` | **제외** | 실행마다 호출별 기록 (점수·시간·오류. 답변 원문과 AI 피드백은 남기지 않음) |
 | `baselines/dev.json`, `baselines/test.json` | 포함 | 기준값. split마다 따로. 답변 원문 없이 답변 id별 점수만 |
+| `experiments.md` | 포함 | 시도마다의 측정 결과 (측정한 값만) |
 | `dataset.py` · `metrics.py` · `run.py` · `rescore.py` · `label.py` | 포함 | 형식 검사 · 지표 · 측정 · 저장된 결과로 재계산 · 사람 채점 입력 |
 
 ## 데이터 형식
