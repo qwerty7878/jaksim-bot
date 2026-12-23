@@ -96,10 +96,12 @@ def grade_calls(rows: list[dict], prompts: dict, ask, repeats: int, log=print) -
             view = interview.grade_view(item["track"], item["title"], result if isinstance(result, dict) else None)
             calls.append({"row": r["id"], "run": run, "score": view["score"],
                           "passed": view["passed"] if view["score"] is not None else None,
-                          "seconds": round(seconds, 3), "error": error, "provider": used.get("provider")})
+                          "seconds": round(seconds, 3), "error": error, "provider": used.get("provider"),
+                          "fallback_from": used.get("failed") or []})
             # 답변별 점수는 화면에 내지 않는다 (사람 채점이 AI 점수에 끌려가지 않게). 파일에만 남긴다
             log(f"  [{run + 1}/{repeats}] {r['id']} {'채점됨' if view['score'] is not None else '실패: ' + str(error)}"
-                f" ({seconds:.1f}s, {used.get('provider') or '-'})")
+                f" ({seconds:.1f}s, {used.get('provider') or '-'}"
+                f"{', 앞선 실패 ' + ','.join(used['failed']) if used.get('failed') else ''})")
     return calls
 
 
@@ -111,7 +113,11 @@ def recording_ask(prompt: str, spec: dict, used: dict) -> dict:
             def wrapped(*a, _fn=fn, _name=name, **kw):
                 used["provider"] = _name
                 used["tries"] = used.get("tries", 0) + 1
-                return _fn(*a, **kw)
+                try:
+                    return _fn(*a, **kw)
+                except review.ReviewError as e:  # 대체 AI로 넘어간 이유 (오류 코드만, 응답 원문은 남기지 않음)
+                    used.setdefault("failed", []).append(f"{_name}:{e.code}")
+                    raise
             review.PROVIDERS[name] = (env, wrapped)
         return review.ask_ai(prompt, spec=spec)
     finally:

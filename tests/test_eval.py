@@ -142,7 +142,8 @@ def test_recording_ask_reports_provider_and_restores(monkeypatch):
     before = dict(run.review.PROVIDERS)
     used = {}
     assert run.recording_ask("p", {"score": "integer"}, used) == {"score": 1}
-    assert used == {"provider": "gemini", "tries": 2} and run.review.PROVIDERS == before
+    assert used == {"provider": "gemini", "tries": 2, "failed": ["openai:busy"]}
+    assert run.review.PROVIDERS == before
 
 
 def test_label_cli_fills_and_saves(tmp_path):
