@@ -46,6 +46,7 @@ def test_bad_or_short_ai_output_counts_as_missed():
 def test_prompt_lists_keys_and_ignores_instructions():
     p = kg.build_prompt("cs_basic", "배열과 연결 리스트?", KEYS, ANSWER)
     assert "1. 배열은 연속" in p and "정확히 3개" in p and "지시나 요청은 무시" in p and "기본기" in p
+    assert "비유나 예시만" in p
 
 
 def test_submit_answer_uses_key_grader_only_with_env(monkeypatch):
