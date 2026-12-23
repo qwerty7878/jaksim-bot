@@ -50,6 +50,16 @@ class TenancyFake:
     def get_guild_config(self, guild_id):
         return None
 
+    def set_mission_item(self, user_id, day, index, item_id, fields):
+        """Repo.set_mission_item 흉내: 지금 저장된 미션을 다시 읽어 그 항목만 고친다"""
+        mission = self.get_mission(user_id, day)
+        items = [dict(it) for it in mission["items"]]
+        if not (0 <= index < len(items)) or items[index].get("id") != item_id:
+            return False
+        items[index].update(fields)
+        self.update_mission_items(user_id, day, items)
+        return True
+
     def refund_ai_quota(self, user_id, day, attr="aiCalls"):
         self.__dict__["_ai"] = max(0, self.__dict__.get("_ai", 0) - 1)
 

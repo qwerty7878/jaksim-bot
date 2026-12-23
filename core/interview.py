@@ -269,11 +269,15 @@ def submit_answer(discord_id: str, track: str, answer: str, repo, notion, ask, d
 
     updated = False
     if view.get("passed"):
-        item.update(status="done", doneAt=now_iso, score=view["score"])
-        repo.update_mission_items(user_id, day, mission["items"])
-        updated = True
-        if hasattr(repo, "clear_weak"):
-            repo.clear_weak(user_id, weak_key(item))
+        # 채점하는 동안 다른 항목(커밋·인증 등)이 완료됐을 수 있다 → 이 항목만 고쳐 쓴다
+        index = next(i for i, it in enumerate(mission["items"]) if it is item)
+        fields = {"status": "done", "doneAt": now_iso, "score": view["score"]}
+        if repo.set_mission_item(user_id, day, index, item.get("id"), fields):
+            updated = True
+            item.update(fields)
+            mission = repo.get_mission(user_id, day) or mission  # 메시지는 최신 상태로 다시 그린다
+            if hasattr(repo, "clear_weak"):
+                repo.clear_weak(user_id, weak_key(item))
     elif result and view.get("score") is not None and hasattr(repo, "save_weak"):  # 채점은 됐는데 통과 못 함
         keep = {k: v for k, v in item.items() if k not in ("status", "doneAt", "score", "retry", "tries")}
         repo.save_weak(user_id, weak_key(item), keep, day + dt.timedelta(days=RETRY_AFTER_DAYS))

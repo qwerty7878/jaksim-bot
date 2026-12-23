@@ -178,3 +178,16 @@ def test_settings_solo_certs_persist(repo):
     repo.set_certs(uid, [{"name": "ADsP", "examDate": "2027-03-01"}])
     p = repo.get_profile(uid)
     assert p["settings"]["counts"]["algo"] == 5 and p["solo"] is True and p["certs"][0]["name"] == "ADsP"
+
+
+def test_set_mission_item_touches_only_that_item(repo):
+    repo.save_mission("u", D, [{"type": "interview", "id": 3, "status": "todo"},
+                               {"type": "habit", "id": "habit-wake", "status": "todo"}])
+    other = repo.get_mission("u", D)["items"]
+    other[1]["status"] = "done"
+    repo.update_mission_items("u", D, other)  # 그 사이 다른 요청이 습관을 완료
+    assert repo.set_mission_item("u", D, 0, 3, {"status": "done", "score": 88, "doneAt": "t"})
+    items = repo.get_mission("u", D)["items"]
+    assert items[0] == {"type": "interview", "id": 3, "status": "done", "score": 88, "doneAt": "t"}
+    assert items[1]["status"] == "done"
+    assert not repo.set_mission_item("u", D, 1, 3, {"status": "done"})  # 자리에 다른 항목이면 쓰지 않음

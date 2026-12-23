@@ -162,6 +162,29 @@ class Repo:
             ExpressionAttributeValues={":i": items},
         )
 
+    def set_mission_item(self, user_id: str, day: dt.date, index: int, item_id, fields: dict) -> bool:
+        """미션의 index번째 항목에 fields만 덮어쓴다 (다른 항목의 완료 기록은 건드리지 않음).
+        그 자리에 다른 항목(item_id가 다름)이 있으면 쓰지 않고 False"""
+        names = {"#i": "items", "#id": "id"}
+        values = {":id": item_id}
+        sets = []
+        for n, (k, v) in enumerate(fields.items()):
+            names[f"#f{n}"] = k
+            values[f":v{n}"] = v
+            sets.append(f"#i[{int(index)}].#f{n} = :v{n}")
+        try:
+            self.table.update_item(
+                Key={"PK": f"USER#{user_id}", "SK": f"MISSION#{day.isoformat()}"},
+                UpdateExpression="SET " + ", ".join(sets),
+                ConditionExpression=f"#i[{int(index)}].#id = :id",
+                ExpressionAttributeNames=names, ExpressionAttributeValues=values,
+            )
+            return True
+        except ClientError as e:
+            if _conditional_failed(e):
+                return False
+            raise
+
     def set_mission_result(self, user_id: str, day: dt.date, result: str, done: int, total: int) -> None:
         self.table.update_item(
             Key={"PK": f"USER#{user_id}", "SK": f"MISSION#{day.isoformat()}"},

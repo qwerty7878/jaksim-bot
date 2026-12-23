@@ -249,3 +249,29 @@ def test_buttons_only_on_bot_webhooks(monkeypatch):
     assert sent[0] == ("https://hook/default?wait=true", {"content": "x"})
     assert sent[1][0] == "https://hook/study?wait=true&with_components=true" and "components" in sent[1][1]
     assert sent[2][0] == "https://hook/study/messages/9?with_components=true"
+
+
+class StoredRepo(Repo):
+    """실제 저장소처럼 읽을 때마다 복사본을 준다 (채점 중 다른 요청이 쓴 내용이 보이도록)"""
+    def get_mission(self, uid, day):
+        import copy
+        return copy.deepcopy(self.mission)
+
+    def update_mission_items(self, uid, day, items):
+        import copy
+        self.mission["items"] = copy.deepcopy(items)
+
+
+def test_grading_keeps_items_completed_while_ai_was_thinking():
+    repo = StoredRepo(items() + [{"type": "algorithm", "source": "boj", "id": 1182, "title": "x", "status": "todo"}])
+
+    def ask(prompt, spec):  # AI가 채점하는 동안 커밋 웹훅이 백준 문제를 완료 처리했다
+        repo.mission["items"][-1]["status"] = "done"
+        return {"score": 90, "missing": []}
+
+    out = interview.submit_answer("42", "cs_basic", ANSWER, repo, FakeNotion(), ask, D, "t")
+    saved = repo.mission["items"]
+    assert out["updated"] and saved[1]["status"] == "done" and saved[1]["score"] == 90
+    assert saved[-1]["status"] == "done"  # 덮어쓰지 않았다
+    assert out["mission"]["items"][-1]["status"] == "done"  # 메시지도 최신 상태로 그린다
+
