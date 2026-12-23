@@ -25,14 +25,17 @@ def refresh_solved(client, profile: dict, items: list[dict], now_iso: str) -> in
 def sync_solved(repo, client, profile: dict, day, now_iso: str) -> int:
     """오늘 미션의 solved.ac 항목을 확인해 저장. 새로 완료된 개수"""
     from core.solvedac import SolvedAcError
+    import copy
+    from core.mission import save_item_changes
     mission = repo.get_mission(profile["userId"], day)
     if not mission or client is None:
         return 0
+    before = copy.deepcopy(mission["items"])
     try:
         newly = refresh_solved(client, profile, mission["items"], now_iso)
     except SolvedAcError as e:
         print(json.dumps({"level": "warn", "user": profile["userId"], "solvedac_check": e.code}))
         return 0
     if newly:
-        repo.update_mission_items(profile["userId"], day, mission["items"])
+        save_item_changes(repo, profile["userId"], day, before, mission["items"])
     return newly

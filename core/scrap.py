@@ -101,6 +101,9 @@ def sync_scrap(repo, notion, profile: dict, day: dt.date, now_iso: str) -> dict:
     res = verify_today(notion, db, day)
     if not res["ok"]:
         return {"newly": 0, "reason": res["reason"]}
-    item.update(status="done", doneAt=now_iso, proof={"source": "notion", "title": res["title"][:100]})
-    repo.update_mission_items(profile["userId"], day, mission["items"])
+    index = next(i for i, it in enumerate(mission["items"]) if it is item)
+    fields = {"status": "done", "doneAt": now_iso, "proof": {"source": "notion", "title": res["title"][:100]}}
+    if not repo.set_mission_item(profile["userId"], day, index, item.get("id"), fields):
+        return {"newly": 0, "reason": None}  # 그 사이 미션이 다시 만들어짐
+    item.update(fields)
     return {"newly": 1, "reason": None}

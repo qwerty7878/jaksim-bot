@@ -130,11 +130,14 @@ def sync_today(repo, notion, profile: dict, day: dt.date, now_iso: str) -> dict:
     mission = repo.get_mission(profile["userId"], day)
     if not mission:
         return {"apps": apps, "mission": None, "newly": 0}
+    import copy
+    from core.mission import save_item_changes
+    before = copy.deepcopy(mission["items"])
     newly = refresh_items(mission["items"], apps, day, now_iso)
     # 자격증 디데이 줄(📜)은 노션과 상관없으니 그대로 두고 지원 브리핑만 새로 만든다
     notes = [n for n in (mission.get("notes") or []) if n.startswith("📜")] + briefing(apps, day)
-    if newly or any(it.get("kind") == "daily" for it in mission["items"]):
-        repo.update_mission_items(profile["userId"], day, mission["items"])
+    if save_item_changes(repo, profile["userId"], day, before, mission["items"]):
+        mission = repo.get_mission(profile["userId"], day) or mission  # 다른 요청이 바꾼 항목까지 최신으로
     if notes != (mission.get("notes") or []):
         repo.set_mission_notes(profile["userId"], day, notes)
     mission["notes"] = notes

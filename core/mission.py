@@ -1,12 +1,29 @@
 """하루 미션 만들기와 메시지 문구. 채널과 무관하게 텍스트만 만든다."""
 
 import datetime as dt
+import json
 
 from core.recommend import load_sql_problems, pick_algorithm, pick_sql
 from core.tiers import DEFAULT_LEVEL, level_to_korean
 
 KST = dt.timezone(dt.timedelta(hours=9))  # 한국은 서머타임이 없어 고정 오프셋으로 충분
 WEEKDAYS = "월화수목금토일"
+
+
+def save_item_changes(repo, user_id: str, day: dt.date, before: list[dict], after: list[dict]) -> int:
+    """바뀐 항목의 바뀐 칸만 저장한다 (목록 전체를 덮어쓰지 않음).
+    같은 때 다른 요청(커밋 웹훅·인증·채점 등)이 다른 항목을 완료해도 그 기록이 지워지지 않는다.
+    before: 바꾸기 전 항목 복사본, after: 바꾼 뒤 항목. 저장에 성공한 항목 수를 돌려준다"""
+    saved = 0
+    for i, (b, a) in enumerate(zip(before, after)):
+        changed = {k: v for k, v in a.items() if b.get(k) != v}
+        if not changed:
+            continue
+        if repo.set_mission_item(user_id, day, i, a.get("id"), changed):
+            saved += 1
+        else:  # 그 사이 미션이 다시 만들어져 자리가 바뀐 경우
+            print(json.dumps({"level": "warn", "mission_item": "moved", "user": user_id, "index": i}))
+    return saved
 
 
 def today_kst() -> dt.date:

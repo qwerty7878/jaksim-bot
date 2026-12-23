@@ -191,3 +191,13 @@ def test_set_mission_item_touches_only_that_item(repo):
     assert items[0] == {"type": "interview", "id": 3, "status": "done", "score": 88, "doneAt": "t"}
     assert items[1]["status"] == "done"
     assert not repo.set_mission_item("u", D, 1, 3, {"status": "done"})  # 자리에 다른 항목이면 쓰지 않음
+
+
+def test_set_mission_item_with_nested_value(repo):
+    repo.save_mission("u", D, [{"type": "habit", "kind": "scrap", "id": "habit-scrap", "status": "todo"},
+                               {"type": "apply", "kind": "daily", "id": "a", "progress": 0, "status": "todo"}])
+    assert repo.set_mission_item("u", D, 0, "habit-scrap",
+                                 {"status": "done", "proof": {"source": "notion", "title": "기사"}})
+    assert repo.set_mission_item("u", D, 1, "a", {"progress": 2})
+    items = repo.get_mission("u", D)["items"]
+    assert items[0]["proof"] == {"source": "notion", "title": "기사"} and items[1]["progress"] == 2

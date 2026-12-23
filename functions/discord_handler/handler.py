@@ -376,15 +376,16 @@ def _run_hub(job: dict, bot=None) -> str:
 def mark_proof_done(repo, uid: str, day, kind: str, now_iso: str) -> bool:
     """인증이 통과하면 오늘 미션의 같은 종류 항목을 완료로 (습관 4개 · 자격증 공부)"""
     mission = repo.get_mission(uid, day)
-    for it in (mission or {}).get("items", []):
+    for index, it in enumerate((mission or {}).get("items", [])):
         if it.get("status") == "done":
             continue
         hit = (it.get("type") == "habit" and it.get("kind") == kind) or \
               (it.get("type") == "scrap" and kind == "scrap") or (it.get("type") == "cert" and kind == "cert")
-        if hit:
-            it.update(status="done", doneAt=now_iso)
-            repo.update_mission_items(uid, day, mission["items"])
-            return True
+        if hit:  # 이 항목만 고쳐 쓴다 (다른 항목의 완료 기록을 덮어쓰지 않게)
+            if repo.set_mission_item(uid, day, index, it.get("id"), {"status": "done", "doneAt": now_iso}):
+                it.update(status="done", doneAt=now_iso)
+                return True
+            return False
     return False
 
 
@@ -566,9 +567,15 @@ def github_push(headers: dict, body: str, repo, send_edit=None, send_post=None, 
         return 200, {"ok": True, "updated": 0}
 
     before = {problem_key(it) for it in items if it.get("status") == "done"} - {None}
+    import copy
+    from core.mission import save_item_changes
+    snapshot = copy.deepcopy(items)
     newly = mark_done(items, solved, dt.datetime.now(KST).isoformat())
     if newly:
-        repo.update_mission_items(user_id, day, items)
+        # 푼 문제 항목만 고쳐 쓰고, 메시지는 다른 요청이 바꾼 항목까지 담은 최신 미션으로 그린다
+        save_item_changes(repo, user_id, day, snapshot, items)
+        mission = repo.get_mission(user_id, day) or mission
+        items = mission["items"]
     # 이미 체크된 문제여도 메시지는 다시 그린다 (깃허브 'Redeliver'로 복구할 수 있게)
     from core.tenancy import webhook_for
     profile = repo.get_profile(user_id) or {}
