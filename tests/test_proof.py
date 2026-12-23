@@ -90,3 +90,25 @@ def test_mail_applied_posts_1day1apply_without_company(monkeypatch):
     H._auto_apply_proof(repo, repo.get_profile(uid), dt.date(2026, 12, 21), bot=bot)
     posts = bot.of("post")
     assert len(posts) == 1 and "회사명 비공개" in posts[0][3]["content"] and repo.users[uid]["points"] == 5
+
+
+def test_proof_refunds_quota_when_ai_fails_and_skips_quota_for_bad_input():
+    from core.review import ReviewError
+    repo, bot = HubRepoFake(), FakeBot()
+    repo.ai_limit_override = 1
+
+    def broken(p, img, mime, spec):
+        raise ReviewError("vision_failed")
+    out = H.run_proof(_job("wake"), repo=repo, bot=bot, vision=broken, download=lambda u: (b"i", "image/png"),
+                      now=at(8, 0))
+    assert "문제가 생겼어요" in out and repo._ai == 0
+
+    def no_download(u):
+        raise OSError("cdn down")
+    H.run_proof(_job("wake"), repo=repo, bot=bot, vision=broken, download=no_download, now=at(8, 0))
+    assert repo._ai == 0
+
+    job = _job("wake")
+    job["attachment"] = None  # 사진이 없으면 AI 횟수를 쓰지 않는다
+    assert "사진" in H.run_proof(job, repo=repo, bot=bot, vision=broken, now=at(8, 0))
+    assert getattr(repo, "_ai", 0) == 0

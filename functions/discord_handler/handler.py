@@ -402,6 +402,17 @@ def run_proof(job: dict, repo=None, bot=None, vision=None, ask=None, download=No
     kind = opts.get("종류")
     if kind not in proof.KINDS:
         return "인증 종류를 골라 주세요."
+    # 입력이 잘못된 경우는 AI 횟수를 쓰기 전에 돌려보낸다
+    att = job.get("attachment") or {}
+    url, summary = (opts.get("링크") or "").strip(), (opts.get("내용") or "").strip()
+    if kind in proof.PHOTO_KINDS:
+        if not att.get("url") or not str(att.get("content_type", "")).startswith("image/"):
+            return "사진을 함께 올려 주세요. (`사진` 칸에 이미지 첨부)"
+    else:
+        if not url.startswith(("http://", "https://")):
+            return "기사·블로그 링크를 `링크` 칸에 넣어 주세요."
+        if len(summary) < proof.MIN_SUMMARY_CHARS:
+            return f"요약을 `내용` 칸에 {proof.MIN_SUMMARY_CHARS}자 이상, 3문장 정도로 써 주세요."
     uid = repo.ensure_user(job["discord_id"])
     profile = repo.get_profile(uid) or {}
     if not repo.consume_ai_quota(uid, day, ai_limit(profile)):
@@ -411,9 +422,6 @@ def run_proof(job: dict, repo=None, bot=None, vision=None, ask=None, download=No
     from core.settings import effective
     try:
         if kind in proof.PHOTO_KINDS:
-            att = job.get("attachment") or {}
-            if not att.get("url") or not str(att.get("content_type", "")).startswith("image/"):
-                return "사진을 함께 올려 주세요. (`사진` 칸에 이미지 첨부)"
             from core import vision as vision_mod
             image, mime = (download or vision_mod.download)(att["url"])
             result = (vision or vision_mod.ask_vision)(proof.PROMPTS[kind](), image, mime, proof.PHOTO_SPEC)
@@ -424,18 +432,14 @@ def run_proof(job: dict, repo=None, bot=None, vision=None, ask=None, download=No
             file = None if kind == "apply" else (f"proof.{(mime.split('/')[-1] or 'jpg')}", image, mime)
             text = f"⏰ **{reason}** (AI 확인)" if kind == "wake" else f"{k['emoji']} **{k['label']}** 인증 · {reason}"
         else:
-            url, summary = (opts.get("링크") or "").strip(), (opts.get("내용") or "").strip()
-            if not url.startswith(("http://", "https://")):
-                return "기사·블로그 링크를 `링크` 칸에 넣어 주세요."
-            if len(summary) < proof.MIN_SUMMARY_CHARS:
-                return f"요약을 `내용` 칸에 {proof.MIN_SUMMARY_CHARS}자 이상, 3문장 정도로 써 주세요."
             title = proof.fetch_title(url)
             result = (ask or review.ask_ai)(proof.scrap_prompt(url, title, summary), spec=proof.SCRAP_SPEC)
             ok, reason = proof.judge_scrap(result)
             head = f"[{title}](<{url}>)" if title else f"<{url}>"
             text = f"📰 {head} · {result.get('industry') or '기타'}\n> " + summary[:300].replace("\n", "\n> ")
-    except review.ReviewError as e:
-        print(json.dumps({"level": "error", "proof": e.code}))
+    except (review.ReviewError, OSError) as e:  # AI 실패·사진 내려받기 실패
+        print(json.dumps({"level": "error", "proof": getattr(e, "code", type(e).__name__)}))
+        repo.refund_ai_quota(uid, day)  # 확인을 못 했으니 하루 횟수를 돌려준다
         return "AI 확인 중 문제가 생겼어요. 잠시 후 다시 인증해 주세요."
     if not ok:
         return f"❌ 인증되지 않았어요: {reason}"
@@ -729,11 +733,12 @@ def run_code_review(job: dict, send_post=None, fetch=None, ask=None, repo=None) 
         return {"ok": True, "duplicate": True}
 
     profile = repo.get_profile(job["user_id"]) if job.get("user_id") else None
-    result, error = None, None
+    result, error, charged = None, None, False
     language = review.language_of(job["path"])
     try:
         if profile and not repo.consume_ai_quota(job["user_id"], today_kst(), ai_limit(profile)):
             raise review.ReviewError("quota")
+        charged = bool(profile)
         code = fetch(job["repo"], job["sha"], job["path"])
         prompt = review.build_prompt(job["title"], job["problem_id"], job.get("level"), language, code)
         result = ask(prompt)
@@ -742,6 +747,8 @@ def run_code_review(job: dict, send_post=None, fetch=None, ask=None, repo=None) 
     except OSError as e:
         print(json.dumps({"level": "error", "review": "fetch", "error": repr(e)}))
         error = "fetch"
+    if charged and result is None:
+        repo.refund_ai_quota(job["user_id"], today_kst())  # 리뷰를 못 만들었으면 하루 횟수를 돌려준다
     view = review.review_view(job["discord_id"], job["title"], result, error, language, job.get("problem_id"))
     url = webhook_for(repo, profile, os.environ.get("DISCORD_WEBHOOK_URL"))
     if url:

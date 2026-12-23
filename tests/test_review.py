@@ -317,3 +317,14 @@ def test_ask_vision_total_wait_stays_within_deadline(monkeypatch):
         vision.ask_vision("p", b"img", "image/png", {"ok": "string"})
     assert clock.now - start <= review.AI_DEADLINE
 
+
+def test_failed_code_review_refunds_quota(monkeypatch):
+    monkeypatch.setenv("DISCORD_WEBHOOK_URL", "https://hook")
+    job = {"repo": "a/b", "sha": "s", "path": "백준/Silver/1. x/x.py", "discord_id": "42", "user_id": "u1",
+           "title": "x", "problem_id": 1, "level": 8}
+    repo = tg.PushRepo(None)
+
+    def busy(prompt):
+        raise ReviewError("busy")
+    tg.handler_module.run_code_review(job, send_post=lambda u, p: None, fetch=lambda *a: "code", ask=busy, repo=repo)
+    assert repo._ai == 0

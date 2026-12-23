@@ -265,6 +265,9 @@ def submit_answer(discord_id: str, track: str, answer: str, repo, notion, ask, d
                      spec=GRADE_SPEC)
     except Exception as e:  # 노션·AI 어느 쪽이 실패해도 사용자에게는 다시 시도하라고 알린다
         print(json.dumps({"level": "error", "grade": type(e).__name__, "error": str(e)[:200]}, ensure_ascii=False))
+    if not isinstance(result, dict):
+        result = None
+        repo.refund_ai_quota(user_id, day)  # 채점을 못 했으면 하루 횟수를 돌려준다
     view = grade_view(track, item["title"], result)
 
     updated = False

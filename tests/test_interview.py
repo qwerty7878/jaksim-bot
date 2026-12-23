@@ -275,3 +275,17 @@ def test_grading_keeps_items_completed_while_ai_was_thinking():
     assert saved[-1]["status"] == "done"  # 덮어쓰지 않았다
     assert out["mission"]["items"][-1]["status"] == "done"  # 메시지도 최신 상태로 그린다
 
+
+def test_failed_ai_call_refunds_daily_quota():
+    repo = Repo(items())
+    repo.ai_limit_override = 1
+
+    def broken(prompt, spec):
+        raise RuntimeError("AI down")
+
+    out = interview.submit_answer("42", "cs_basic", ANSWER, repo, FakeNotion(), broken, D, "t")
+    assert out["view"]["score"] is None and repo._ai == 0
+    # 횟수가 돌아왔으니 한도 1이어도 다시 제출할 수 있다
+    ok = interview.submit_answer("42", "cs_basic", ANSWER, repo, FakeNotion(),
+                                 lambda p, spec: {"score": 80, "missing": []}, D, "t")
+    assert ok["updated"] and repo._ai == 1
