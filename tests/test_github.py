@@ -208,3 +208,27 @@ def test_push_handles_dynamodb_decimals_and_redeliver(monkeypatch):
     # 같은 커밋을 다시 보내도(Redeliver) 메시지는 다시 그린다
     st, res = handler_module.github_push(headers, body, repo, send_edit=lambda *a: edits.append(a), send_post=lambda *a: None)
     assert st == 200 and res["updated"] == 0 and len(edits) == 2
+
+
+def test_push_with_habit_and_string_id_items_does_not_crash(monkeypatch):
+    """습관('habit-wake')·자격증 같은 문자열 id 항목이 섞여 있어도 커밋 자동 체크가 된다"""
+    monkeypatch.setenv("DISCORD_WEBHOOK_URL", "https://hook")
+    mission = _mission()
+    mission["items"] += [
+        {"type": "habit", "kind": "wake", "id": "habit-wake", "title": "기상", "status": "todo"},
+        {"type": "cert", "id": "cert-정보처리기사", "title": "정보처리기사 공부", "status": "done"},
+        {"type": "interview", "track": "job", "id": 20261221, "title": "직무 질문", "status": "todo"},
+    ]
+    repo = PushRepo(mission)
+    headers, body = _push([f"백준/Silver/1182.{SP}부분수열의{SP}합/x.py"])
+    status, res = handler_module.github_push(headers, body, repo, send_edit=lambda *a: None,
+                                             send_post=lambda *a: None, enqueue=lambda j: None)
+    assert status == 200 and res["updated"] == 1
+    assert repo.updated[0]["status"] == "done" and repo.updated[2]["status"] == "todo"
+
+
+def test_problem_key_only_for_problems():
+    from core.github import problem_key
+    assert problem_key({"source": "boj", "id": "1182"}) == ("boj", 1182)
+    assert problem_key({"type": "habit", "id": "habit-wake"}) is None
+    assert problem_key({"source": "boj", "id": "abc"}) is None

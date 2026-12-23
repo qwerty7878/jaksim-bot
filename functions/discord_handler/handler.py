@@ -527,7 +527,7 @@ def _run_deferred(job: dict) -> dict:
 def github_push(headers: dict, body: str, repo, send_edit=None, send_post=None, enqueue=None) -> tuple[int, dict]:
     """깃허브 웹훅 처리. (HTTP 상태, 응답 본문) 을 돌려준다"""
     from channels import discord
-    from core.github import mark_done, matches, paths_from_push, solved_from_paths, verify_signature
+    from core.github import mark_done, matches, paths_from_push, problem_key, solved_from_paths, verify_signature
     from core.mission import KST, mission_view, today_kst
     import datetime as dt
 
@@ -561,7 +561,7 @@ def github_push(headers: dict, body: str, repo, send_edit=None, send_post=None, 
     if not matches(items, solved):
         return 200, {"ok": True, "updated": 0}
 
-    before = {(it.get("source"), int(it["id"])) for it in items if it.get("status") == "done"}
+    before = {problem_key(it) for it in items if it.get("status") == "done"} - {None}
     newly = mark_done(items, solved, dt.datetime.now(KST).isoformat())
     if newly:
         repo.update_mission_items(user_id, day, items)
@@ -584,8 +584,8 @@ def github_push(headers: dict, body: str, repo, send_edit=None, send_post=None, 
         paths = paths_from_push(payload)
         sha = payload.get("after") or (payload.get("head_commit") or {}).get("id")
         for it in items:
-            key = (it.get("source"), int(it["id"]))
-            if it.get("status") == "done" and key in solved and key not in before:
+            key = problem_key(it)
+            if key and it.get("status") == "done" and key in solved and key not in before:
                 files = solution_paths(paths, it["source"], int(it["id"]))
                 if files and sha:
                     enqueue({"repo": full, "sha": sha, "path": files[0], "discord_id": profile["discordId"],

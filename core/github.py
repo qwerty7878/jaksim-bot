@@ -53,16 +53,26 @@ def paths_from_push(payload: dict) -> list[str]:
     return paths
 
 
+def problem_key(it: dict) -> tuple[str, int] | None:
+    """미션 항목 -> ("boj", 1182). 문제가 아닌 항목(습관 'habit-wake', 면접·자격증 등)은 None"""
+    if it.get("source") not in SITES.values():
+        return None
+    try:
+        return it["source"], int(it["id"])
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
 def matches(items: list[dict], solved: set[tuple[str, int]]) -> bool:
     """이번 커밋에 오늘 미션 문제가 하나라도 있었는지 (이미 체크된 것 포함)"""
-    return any((it.get("source"), int(it["id"])) in solved for it in items)
+    return any(problem_key(it) in solved for it in items)
 
 
 def mark_done(items: list[dict], solved: set[tuple[str, int]], when: str) -> int:
     """오늘 미션 중 푼 문제를 done 으로 바꾸고, 새로 완료된 개수를 돌려준다"""
     newly = 0
     for it in items:
-        if it.get("status") != "done" and (it.get("source"), int(it["id"])) in solved:
+        if it.get("status") != "done" and problem_key(it) in solved:
             it["status"] = "done"
             it["doneAt"] = when
             newly += 1
