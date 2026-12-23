@@ -268,3 +268,26 @@ def test_rate_limited_call_waits_and_retries(tmp_path, monkeypatch):
     monkeypatch.setattr(run.time, "sleep", waits.append)
     s = run.main(["--split", "dev", "--repeats", "1", "--data", path, "--yes"], ask=ask, log=lambda *a: None)
     assert waits == [10, 20] and s["metrics"]["failed_calls"] == 0
+
+
+def test_v2_grader_records_key_verdicts_and_scores_in_code(tmp_path, monkeypatch):
+    from core import keygrade
+    monkeypatch.setattr(run, "RESULTS_DIR", str(tmp_path / "results"))
+    ans = "배열은 연속 메모리라 접근이 O(1)입니다. 연결 리스트는 따라가야 해서 O(N)입니다."
+    path = write(tmp_path, [row("d1", passed=True, answer=ans)])
+    specs = []
+
+    def ask(prompt, spec, used):
+        specs.append(spec)
+        return {"key_status": ["충족", "충족", "부분"],
+                "key_evidence": ["연속 메모리라 접근이 O(1)", "따라가야 해서 O(N)", "답변에 없는 근거 문장"],
+                "wrong_claims": [], "good": "", "model_answer": "", "followup": ""}
+
+    s = run.main(["--split", "dev", "--repeats", "1", "--data", path, "--yes", "--grader", "v2", "--tag", "try1"],
+                 ask=ask, log=lambda *a: None)
+    assert specs == [keygrade.KEY_SPEC] and s["grader"] == keygrade.PROMPT_VERSION
+    f = next((tmp_path / "results").iterdir())
+    assert "-v2-try1-dev" in f.name
+    call = json.loads(f.read_text(encoding="utf-8"))["calls"][0]
+    assert call["keys"]["statuses"] == ["충족", "충족", "미충족"] and call["keys"]["unverified"] == [2]
+    assert call["score"] == 67 and call["passed"] is False

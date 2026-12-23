@@ -23,7 +23,7 @@ import time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from core import interview, review  # noqa: E402
+from core import interview, keygrade, review  # noqa: E402
 from eval import dataset as ds  # noqa: E402
 from eval.metrics import summarize  # noqa: E402
 
@@ -31,6 +31,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 RESULTS_DIR = os.path.join(HERE, "results")      # git 제외 (호출별 기록)
 BASELINE_DIR = os.path.join(HERE, "baselines")   # 기준값 (답변 원문 없음)
 GRADER = "v1-holistic"  # 지금 운영 채점기: 프롬프트에서 AI가 총점을 직접 매김
+GRADERS = {"v1": GRADER, "v2": keygrade.PROMPT_VERSION}  # v2: 항목별 판정 + 코드 계산 (core/keygrade.py)
 JOB_LABEL = "백엔드 개발자"
 
 
@@ -64,35 +65,52 @@ class Questions:
         return len(self._basic[num].get("key") or []) if track == "cs_basic" and num in self._basic else None
 
 
-def prepare(rows: list[dict], questions: Questions) -> dict:
+class Task:
+    """답변 하나를 채점하는 데 필요한 것: 프롬프트, 응답 형식, 응답 → grade_view 입력 변환"""
+
+    def __init__(self, item, prompt, spec, post=None):
+        self.item, self.prompt, self.spec, self.post = item, prompt, spec, post or (lambda r: r)
+
+
+def prepare(rows: list[dict], questions: Questions, grader: str = "v1") -> dict:
     """답변마다 프롬프트를 미리 만든다 (노션 조회는 채점 시간에 넣지 않음)"""
-    refs, prompts = {}, {}
+    refs, tasks = {}, {}
     for r in rows:
         if r["question"] not in refs:
             item = questions.item(r["question"])
             refs[r["question"]] = (item, *interview.reference_for(item, questions.notion))
         item, reference, followups = refs[r["question"]]
-        prompts[r["id"]] = (item, interview.build_grade_prompt(item["track"], item["title"], reference,
-                                                               r["answer"][:2000], followups, JOB_LABEL))
-    return prompts
+        answer = r["answer"][:2000]
+        if grader == "v2":
+            tasks[r["id"]] = Task(item, keygrade.build_prompt(item["track"], item["title"], reference, answer),
+                                  keygrade.KEY_SPEC,
+                                  lambda res, k=reference, a=answer: keygrade.to_grade_result(res, k, a))
+        else:
+            tasks[r["id"]] = Task(item, interview.build_grade_prompt(item["track"], item["title"], reference,
+                                                                     answer, followups, JOB_LABEL),
+                                  interview.GRADE_SPEC)
+    return tasks
 
 
 RATE_LIMIT_WAITS = (10, 20, 40)  # 모든 AI가 호출 한도에 걸리면 이만큼 쉬고 같은 답변을 다시 채점
 
 
-def grade_calls(rows: list[dict], prompts: dict, ask, repeats: int, log=print, sleep=None) -> list[dict]:
+def grade_calls(rows: list[dict], tasks: dict, ask, repeats: int, log=print, sleep=None) -> list[dict]:
     """답변마다 repeats번 채점. 답변 원문·AI 피드백은 기록하지 않는다"""
     calls = []
     for run in range(repeats):  # 같은 답변을 연달아 부르지 않도록 바깥 반복을 회차로
         for r in rows:
-            item, prompt = prompts[r["id"]]
+            task = tasks[r["id"]]
+            item = task.item
             waits = list(RATE_LIMIT_WAITS)
             while True:
                 used = {}
                 started = time.monotonic()
                 result, error = None, None
                 try:
-                    result = ask(prompt, spec=interview.GRADE_SPEC, used=used)
+                    result = ask(task.prompt, spec=task.spec, used=used)
+                    if isinstance(result, dict):
+                        result = task.post(result)
                 except review.ReviewError as e:
                     error = e.code
                 except Exception as e:  # 운영(submit_answer)도 모든 예외를 '채점 실패'로 처리한다
@@ -104,7 +122,10 @@ def grade_calls(rows: list[dict], prompts: dict, ask, repeats: int, log=print, s
                 log(f"  {r['id']} 호출 한도 → {wait}초 뒤 다시")
                 (sleep or time.sleep)(wait)
             view = interview.grade_view(item["track"], item["title"], result if isinstance(result, dict) else None)
+            keys = (result or {}).get("_keys") if isinstance(result, dict) else None
             calls.append({"row": r["id"], "run": run, "score": view["score"],
+                          **({"keys": {k: keys[k] for k in ("raw_statuses", "statuses", "unverified", "wrong",
+                                                            "wrong_unverified")}} if keys else {}),
                           "passed": view["passed"] if view["score"] is not None else None,
                           "seconds": round(seconds, 3), "error": error, "provider": used.get("provider"),
                           "fallback_from": used.get("failed") or []})
@@ -162,6 +183,8 @@ def environment() -> dict:
     env["defaults"] = {"openai_model": review.OPENAI_DEFAULT_MODEL, "gemini_model": review.DEFAULT_MODEL,
                        "gemini_fallback": review.FALLBACK_MODEL, "pass_score": interview.PASS_SCORE,
                        "deadline_seconds": review.AI_DEADLINE}
+    env["keygrade"] = {"prompt": keygrade.PROMPT_VERSION, "credit": keygrade.CREDIT,
+                       "wrong_penalty": keygrade.WRONG_PENALTY, "max_wrong_counted": keygrade.MAX_WRONG_COUNTED}
     return env
 
 
@@ -185,6 +208,8 @@ def main(argv=None, ask=None, notion=None, log=print) -> dict | None:
     p.add_argument("--final", action="store_true", help="test split은 최종 확인 때만 이 옵션으로")
     p.add_argument("--save-baseline", action="store_true")
     p.add_argument("--overwrite", action="store_true", help="이미 있는 기준값을 덮어쓴다")
+    p.add_argument("--grader", choices=sorted(GRADERS), default="v1", help="v1: 지금 운영, v2: 항목별 채점")
+    p.add_argument("--tag", default="", help="결과 파일 이름에 붙일 표시 (예: try1)")
     a = p.parse_args(argv)
 
     if a.split == "test" and not a.final:
@@ -203,7 +228,8 @@ def main(argv=None, ask=None, notion=None, log=print) -> dict | None:
     if not rows:
         p.error(f"{a.split} split에 답변이 없음")
     unlabeled = [r["id"] for r in rows if not ds.labeled(r)]
-    baseline_path = os.path.join(BASELINE_DIR, f"{a.split}.json")
+    suffix = "" if a.grader == "v1" else f"-{a.grader}"
+    baseline_path = os.path.join(BASELINE_DIR, f"{a.split}{suffix}.json")
     if a.save_baseline:
         if unlabeled:
             p.error(f"사람 합격 판정이 빈 답변이 있어 기준값을 저장할 수 없음: {unlabeled[:10]}")
@@ -223,16 +249,17 @@ def main(argv=None, ask=None, notion=None, log=print) -> dict | None:
     if ask is None and not review.available_providers():
         p.error("OPENAI_API_KEY 또는 GEMINI_API_KEY 환경변수가 필요")
 
-    prompts = prepare(rows, questions)
-    calls = grade_calls(rows, prompts, ask or recording_ask, a.repeats, log)
+    tasks = prepare(rows, questions, a.grader)
+    calls = grade_calls(rows, tasks, ask or recording_ask, a.repeats, log)
     human = {r["id"]: r["human_pass"] for r in rows}
-    summary = {"grader": GRADER, "split": a.split, "repeats": a.repeats, "limit": a.limit, "commit": git_commit(),
+    summary = {"grader": GRADERS[a.grader], "tag": a.tag, "split": a.split, "repeats": a.repeats, "limit": a.limit, "commit": git_commit(),
                "created": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
                "environment": environment(), "metrics": summarize(calls, human)}
 
     os.makedirs(RESULTS_DIR, exist_ok=True)
     stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
-    out = os.path.join(RESULTS_DIR, f"{stamp}-{a.split}.json")
+    name = "-".join(x for x in (stamp, a.grader if a.grader != "v1" else "", a.tag, a.split) if x)
+    out = os.path.join(RESULTS_DIR, f"{name}.json")
     with open(out, "w", encoding="utf-8") as f:
         json.dump({**summary, "rows": per_row(calls, rows), "calls": calls}, f, ensure_ascii=False, indent=1)
     log(json.dumps(summary["metrics"], ensure_ascii=False, indent=1))  # 전체 지표만 (답변별 점수 없음)
