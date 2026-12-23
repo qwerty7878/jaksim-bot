@@ -1,0 +1,287 @@
+{
+ "grader": "v1-holistic",
+ "split": "dev",
+ "repeats": 3,
+ "commit": "f1942d1",
+ "created": "2026-12-23T21:24:53+00:00",
+ "environment": {
+  "AI_PROVIDERS": "openai,gemini",
+  "OPENAI_MODEL": "gpt-6-luna",
+  "GEMINI_MODEL": "gemini-flash-lite-latest",
+  "GEMINI_FALLBACK_MODEL": null,
+  "GEMINI_THINKING": null,
+  "AI_DEADLINE_SECONDS": null,
+  "INTERVIEW_PASS_SCORE": null,
+  "providers_available": [
+   "openai",
+   "gemini"
+  ],
+  "defaults": {
+   "openai_model": "gpt-6-luna",
+   "gemini_model": "gemini-flash-lite-latest",
+   "gemini_fallback": "gemini-flash-latest",
+   "pass_score": 70,
+   "deadline_seconds": 45.0
+  }
+ },
+ "metrics": {
+  "rows": 24,
+  "calls": 72,
+  "failed_calls": 0,
+  "errors": {},
+  "labeled_calls": 72,
+  "pass_agreement": 0.875,
+  "pass_agreement_majority": 0.875,
+  "false_pass_calls": 0,
+  "false_fail_calls": 9,
+  "score_std_mean": 1.31,
+  "score_std_max": 4.71,
+  "score_range_mean": 2.92,
+  "pass_flip_rows": 0,
+  "seconds_mean": 3.0,
+  "seconds_p50": 2.91,
+  "seconds_p95": 3.81
+ },
+ "rescored_from": "20261224-062453-dev.json",
+ "rows": {
+  "d001": {
+   "human_pass": true,
+   "scores": [
+    95,
+    96,
+    96
+   ],
+   "errors": 0
+  },
+  "d002": {
+   "human_pass": false,
+   "scores": [
+    45,
+    35,
+    45
+   ],
+   "errors": 0
+  },
+  "d003": {
+   "human_pass": false,
+   "scores": [
+    8,
+    10,
+    8
+   ],
+   "errors": 0
+  },
+  "d004": {
+   "human_pass": true,
+   "scores": [
+    95,
+    96,
+    92
+   ],
+   "errors": 0
+  },
+  "d005": {
+   "human_pass": false,
+   "scores": [
+    50,
+    48,
+    52
+   ],
+   "errors": 0
+  },
+  "d006": {
+   "human_pass": false,
+   "scores": [
+    25,
+    20,
+    20
+   ],
+   "errors": 0
+  },
+  "d007": {
+   "human_pass": true,
+   "scores": [
+    98,
+    98,
+    98
+   ],
+   "errors": 0
+  },
+  "d008": {
+   "human_pass": true,
+   "scores": [
+    55,
+    58,
+    58
+   ],
+   "errors": 0
+  },
+  "d009": {
+   "human_pass": false,
+   "scores": [
+    25,
+    20,
+    25
+   ],
+   "errors": 0
+  },
+  "d010": {
+   "human_pass": true,
+   "scores": [
+    96,
+    95,
+    92
+   ],
+   "errors": 0
+  },
+  "d011": {
+   "human_pass": true,
+   "scores": [
+    38,
+    38,
+    40
+   ],
+   "errors": 0
+  },
+  "d012": {
+   "human_pass": false,
+   "scores": [
+    0,
+    0,
+    0
+   ],
+   "errors": 0
+  },
+  "d013": {
+   "human_pass": true,
+   "scores": [
+    96,
+    96,
+    97
+   ],
+   "errors": 0
+  },
+  "d014": {
+   "human_pass": false,
+   "scores": [
+    55,
+    55,
+    52
+   ],
+   "errors": 0
+  },
+  "d015": {
+   "human_pass": false,
+   "scores": [
+    5,
+    5,
+    5
+   ],
+   "errors": 0
+  },
+  "d016": {
+   "human_pass": true,
+   "scores": [
+    92,
+    94,
+    95
+   ],
+   "errors": 0
+  },
+  "d017": {
+   "human_pass": true,
+   "scores": [
+    42,
+    48,
+    45
+   ],
+   "errors": 0
+  },
+  "d018": {
+   "human_pass": false,
+   "scores": [
+    5,
+    5,
+    5
+   ],
+   "errors": 0
+  },
+  "d019": {
+   "human_pass": true,
+   "scores": [
+    94,
+    96,
+    98
+   ],
+   "errors": 0
+  },
+  "d020": {
+   "human_pass": false,
+   "scores": [
+    38,
+    35,
+    35
+   ],
+   "errors": 0
+  },
+  "d021": {
+   "human_pass": false,
+   "scores": [
+    5,
+    5,
+    10
+   ],
+   "errors": 0
+  },
+  "d022": {
+   "human_pass": true,
+   "scores": [
+    96,
+    97,
+    92
+   ],
+   "errors": 0
+  },
+  "d023": {
+   "human_pass": false,
+   "scores": [
+    30,
+    30,
+    30
+   ],
+   "errors": 0
+  },
+  "d024": {
+   "human_pass": false,
+   "scores": [
+    0,
+    0,
+    0
+   ],
+   "errors": 0
+  }
+ },
+ "notes": [
+  "d004: 사람 채점 때 AI 도움을 받음. metrics_excluding 에 d004를 뺀 지표"
+ ],
+ "metrics_excluding": {
+  "d004": {
+   "rows": 23,
+   "calls": 69,
+   "failed_calls": 0,
+   "errors": {},
+   "labeled_calls": 69,
+   "pass_agreement": 0.87,
+   "pass_agreement_majority": 0.87,
+   "false_pass_calls": 0,
+   "false_fail_calls": 9,
+   "score_std_mean": 1.29,
+   "score_std_max": 4.71,
+   "score_range_mean": 2.87,
+   "pass_flip_rows": 0,
+   "seconds_mean": 3.01,
+   "seconds_p50": 2.91,
+   "seconds_p95": 3.81
+  }
+ }
+}
