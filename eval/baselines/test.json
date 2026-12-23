@@ -1,0 +1,169 @@
+{
+ "grader": "v1-holistic",
+ "tag": "",
+ "split": "test",
+ "repeats": 3,
+ "limit": null,
+ "commit": "653f687",
+ "created": "2026-12-23T21:56:32+00:00",
+ "environment": {
+  "AI_PROVIDERS": "openai,gemini",
+  "OPENAI_MODEL": "gpt-6-luna",
+  "GEMINI_MODEL": "gemini-flash-lite-latest",
+  "GEMINI_FALLBACK_MODEL": null,
+  "GEMINI_THINKING": null,
+  "AI_DEADLINE_SECONDS": null,
+  "INTERVIEW_PASS_SCORE": null,
+  "providers_available": [
+   "openai",
+   "gemini"
+  ],
+  "defaults": {
+   "openai_model": "gpt-6-luna",
+   "gemini_model": "gemini-flash-lite-latest",
+   "gemini_fallback": "gemini-flash-latest",
+   "pass_score": 70,
+   "deadline_seconds": 45.0
+  },
+  "keygrade": {
+   "prompt": "keys-v3",
+   "credit": {
+    "충족": 1.0,
+    "핵심만": 0.8,
+    "모호": 0.3,
+    "미충족": 0.0
+   },
+   "count_rule": "all",
+   "wrong_penalty": 25,
+   "max_wrong_counted": 2
+  }
+ },
+ "metrics": {
+  "rows": 12,
+  "calls": 36,
+  "failed_calls": 0,
+  "errors": {},
+  "labeled_calls": 36,
+  "pass_agreement": 0.722,
+  "pass_agreement_majority": 0.75,
+  "false_pass_calls": 1,
+  "false_fail_calls": 9,
+  "score_std_mean": 1.62,
+  "score_std_max": 5.25,
+  "score_range_mean": 3.58,
+  "pass_flip_rows": 1,
+  "seconds_mean": 2.94,
+  "seconds_p50": 2.9,
+  "seconds_p95": 3.78
+ },
+ "rows": {
+  "t001": {
+   "human_pass": true,
+   "scores": [
+    94,
+    94,
+    95
+   ],
+   "errors": 0
+  },
+  "t002": {
+   "human_pass": true,
+   "scores": [
+    35,
+    35,
+    30
+   ],
+   "errors": 0
+  },
+  "t003": {
+   "human_pass": false,
+   "scores": [
+    0,
+    5,
+    5
+   ],
+   "errors": 0
+  },
+  "t004": {
+   "human_pass": true,
+   "scores": [
+    96,
+    98,
+    98
+   ],
+   "errors": 0
+  },
+  "t005": {
+   "human_pass": true,
+   "scores": [
+    38,
+    38,
+    35
+   ],
+   "errors": 0
+  },
+  "t006": {
+   "human_pass": false,
+   "scores": [
+    5,
+    5,
+    5
+   ],
+   "errors": 0
+  },
+  "t007": {
+   "human_pass": true,
+   "scores": [
+    98,
+    100,
+    98
+   ],
+   "errors": 0
+  },
+  "t008": {
+   "human_pass": false,
+   "scores": [
+    70,
+    58,
+    60
+   ],
+   "errors": 0
+  },
+  "t009": {
+   "human_pass": false,
+   "scores": [
+    10,
+    15,
+    15
+   ],
+   "errors": 0
+  },
+  "t010": {
+   "human_pass": true,
+   "scores": [
+    98,
+    100,
+    98
+   ],
+   "errors": 0
+  },
+  "t011": {
+   "human_pass": true,
+   "scores": [
+    42,
+    48,
+    45
+   ],
+   "errors": 0
+  },
+  "t012": {
+   "human_pass": false,
+   "scores": [
+    5,
+    5,
+    5
+   ],
+   "errors": 0
+  }
+ }
+}
