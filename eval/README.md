@@ -11,7 +11,7 @@
 | `dataset.example.jsonl` | 포함 | 형식 예시 |
 | `results/` | **제외** | 실행마다 호출별 기록 (점수·시간·오류. 답변 원문과 AI 피드백은 남기지 않음) |
 | `baselines/dev.json`, `baselines/test.json` | 포함 | 기준값. split마다 따로. 답변 원문 없이 답변 id별 점수만 |
-| `dataset.py` · `metrics.py` · `run.py` · `label.py` | 포함 | 형식 검사 · 지표 · 측정 · 사람 채점 입력 |
+| `dataset.py` · `metrics.py` · `run.py` · `rescore.py` · `label.py` | 포함 | 형식 검사 · 지표 · 측정 · 저장된 결과로 재계산 · 사람 채점 입력 |
 
 ## 데이터 형식
 
@@ -57,6 +57,10 @@ python -m eval.run --split test --final --yes --save-baseline  # test 기준값:
 - 필요한 환경변수: `OPENAI_API_KEY` 또는 `GEMINI_API_KEY`. `cs_advanced` 질문이 있으면 `NOTION_TOKEN`, `NOTION_CS_DB_ID`.
   운영과 같은 모델로 재려면 `AI_PROVIDERS`, `OPENAI_MODEL`, `GEMINI_MODEL`, `GEMINI_FALLBACK_MODEL` 도 운영 값으로 맞춘다.
   실제로 쓴 값은 결과 파일의 `environment` 에 남는다.
+- 화면에는 답변별 AI 점수를 내지 않는다 (사람 채점이 끌려가지 않게). 답변별 점수·합격 여부는 `results/` 파일에만 남는다.
+- 사람 채점을 나중에 채웠으면 AI를 다시 부르지 않고 저장된 결과로 계산한다:
+  `python -m eval.rescore --latest dev` (split 전체를 잰 결과라면 `--save-baseline` 으로 기준값 저장).
+  측정 뒤 답변 원문이 바뀐 줄은 해시로 알아내 계산에서 뺀다.
 - `test` split은 `--final` 없이는 돌지 않는다. 기준값은 사람 합격 판정이 모두 채워졌을 때만 저장하고, 있으면 `--overwrite` 없이 덮어쓰지 않는다.
 
 ## 지표

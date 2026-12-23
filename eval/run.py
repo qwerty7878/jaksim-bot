@@ -13,6 +13,7 @@ OPENAI_MODEL · GEMINI_MODEL · GEMINI_FALLBACK_MODEL · AI_PROVIDERS 도 운영
 
 import argparse
 import datetime as dt
+import hashlib
 import json
 import os
 import subprocess
@@ -96,7 +97,8 @@ def grade_calls(rows: list[dict], prompts: dict, ask, repeats: int, log=print) -
             calls.append({"row": r["id"], "run": run, "score": view["score"],
                           "passed": view["passed"] if view["score"] is not None else None,
                           "seconds": round(seconds, 3), "error": error, "provider": used.get("provider")})
-            log(f"  [{run + 1}/{repeats}] {r['id']} → {view['score'] if view['score'] is not None else error}"
+            # 답변별 점수는 화면에 내지 않는다 (사람 채점이 AI 점수에 끌려가지 않게). 파일에만 남긴다
+            log(f"  [{run + 1}/{repeats}] {r['id']} {'채점됨' if view['score'] is not None else '실패: ' + str(error)}"
                 f" ({seconds:.1f}s, {used.get('provider') or '-'})")
     return calls
 
@@ -115,6 +117,25 @@ def recording_ask(prompt: str, spec: dict, used: dict) -> dict:
     finally:
         review.PROVIDERS.clear()
         review.PROVIDERS.update(original)
+
+
+def answer_sha(answer: str) -> str:
+    """측정 뒤 답변이 바뀌었는지 확인용 (원문 대신 해시만 남김)"""
+    return hashlib.sha256(answer.encode("utf-8")).hexdigest()[:16]
+
+
+def per_row(calls: list[dict], rows: list[dict]) -> dict:
+    """답변별 점수·합격 여부 (회차 순서대로)"""
+    out = {r["id"]: {"question": r["question"], "answer_sha": answer_sha(r["answer"]),
+                     "scores": [], "passed": [], "errors": 0} for r in rows}
+    for c in calls:
+        pr = out[c["row"]]
+        if c["score"] is None:
+            pr["errors"] += 1
+        else:
+            pr["scores"].append(c["score"])
+            pr["passed"].append(c["passed"])
+    return out
 
 
 def environment() -> dict:
@@ -189,7 +210,7 @@ def main(argv=None, ask=None, notion=None, log=print) -> dict | None:
     prompts = prepare(rows, questions)
     calls = grade_calls(rows, prompts, ask or recording_ask, a.repeats, log)
     human = {r["id"]: r["human_pass"] for r in rows}
-    summary = {"grader": GRADER, "split": a.split, "repeats": a.repeats, "commit": git_commit(),
+    summary = {"grader": GRADER, "split": a.split, "repeats": a.repeats, "limit": a.limit, "commit": git_commit(),
                "created": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
                "environment": environment(), "metrics": summarize(calls, human)}
 
@@ -197,23 +218,27 @@ def main(argv=None, ask=None, notion=None, log=print) -> dict | None:
     stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
     out = os.path.join(RESULTS_DIR, f"{stamp}-{a.split}.json")
     with open(out, "w", encoding="utf-8") as f:
-        json.dump({**summary, "calls": calls}, f, ensure_ascii=False, indent=1)
-    log(json.dumps(summary["metrics"], ensure_ascii=False, indent=1))
+        json.dump({**summary, "rows": per_row(calls, rows), "calls": calls}, f, ensure_ascii=False, indent=1)
+    log(json.dumps(summary["metrics"], ensure_ascii=False, indent=1))  # 전체 지표만 (답변별 점수 없음)
     log(f"호출별 기록: {out}")
 
     if a.save_baseline:
-        os.makedirs(BASELINE_DIR, exist_ok=True)
-        per_row = {}
-        for c in calls:
-            pr = per_row.setdefault(c["row"], {"human_pass": human[c["row"]], "scores": [], "errors": 0})
-            if c["score"] is None:
-                pr["errors"] += 1
-            else:
-                pr["scores"].append(c["score"])
-        with open(baseline_path, "w", encoding="utf-8") as f:
-            json.dump({**summary, "rows": per_row}, f, ensure_ascii=False, indent=1)
+        write_baseline(baseline_path, summary, calls, human)
         log(f"기준값 저장: {baseline_path}")
     return summary
+
+
+def write_baseline(path: str, summary: dict, calls: list[dict], human: dict) -> None:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    rows = {}
+    for c in calls:
+        pr = rows.setdefault(c["row"], {"human_pass": human[c["row"]], "scores": [], "errors": 0})
+        if c["score"] is None:
+            pr["errors"] += 1
+        else:
+            pr["scores"].append(c["score"])
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump({**summary, "rows": rows}, f, ensure_ascii=False, indent=1)
 
 
 if __name__ == "__main__":

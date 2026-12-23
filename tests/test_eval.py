@@ -192,3 +192,49 @@ def test_baseline_saved_with_pass_labels_only(tmp_path, monkeypatch):
     s = run.main(["--split", "dev", "--repeats", "1", "--data", path, "--yes", "--save-baseline"],
                  ask=lambda p, spec, used: {"score": next(scores)}, log=lambda *a: None)
     assert s["metrics"]["pass_agreement"] == 1.0 and (tmp_path / "baselines" / "dev.json").exists()
+
+
+def test_run_log_hides_per_answer_scores_and_rescore_needs_no_ai(tmp_path, monkeypatch):
+    """화면에는 답변별 점수가 안 나오고, 나중에 사람이 채점하면 저장된 결과로 일치율을 계산한다"""
+    from eval import rescore
+    monkeypatch.setattr(run, "RESULTS_DIR", str(tmp_path / "results"))
+    monkeypatch.setattr(run, "BASELINE_DIR", str(tmp_path / "baselines"))
+    path = write(tmp_path, [row("d1"), row("d2", q="cs_basic:3")])
+    scores = iter([87, 33, 61, 33])
+    logs = []
+    run.main(["--split", "dev", "--repeats", "2", "--data", path, "--yes"],
+             ask=lambda p, spec, used: {"score": next(scores)}, log=logs.append)
+    per_call = [line for line in logs if line.startswith("  [")]
+    assert len(per_call) == 4 and not any(s in line for line in per_call for s in ("87", "33", "61"))
+    saved = json.loads(next((tmp_path / "results").iterdir()).read_text(encoding="utf-8"))
+    assert saved["rows"]["d1"]["scores"] == [87, 61] and saved["rows"]["d1"]["passed"] == [True, False]
+    assert saved["metrics"]["pass_agreement"] is None  # 사람 채점 전
+
+    rows = ds.load(path)  # 사람이 채점
+    rows[0]["human_pass"], rows[1]["human_pass"] = True, False
+    ds.save(rows, path)
+    out = []
+    m = rescore.main(["--latest", "dev", "--data", path], log=out.append)
+    assert m["pass_agreement"] == 0.75 and m["labeled_calls"] == 4
+    assert not any('"scores"' in line or "[87" in line for line in out)  # 답변별 점수는 출력하지 않는다
+
+    m = rescore.main(["--latest", "dev", "--data", path, "--save-baseline"], log=lambda *a: None)
+    base = json.load(open(tmp_path / "baselines" / "dev.json", encoding="utf-8"))
+    assert base["metrics"]["pass_agreement"] == 0.75 and base["rows"]["d2"]["scores"] == [33, 33]
+
+    rows[0]["answer"] += " 수정"  # 측정 뒤 답변이 바뀌면 그 줄은 뺀다
+    ds.save(rows, path)
+    m = rescore.main(["--latest", "dev", "--data", path], log=lambda *a: None)
+    assert m["labeled_calls"] == 2
+
+
+def test_rescore_baseline_refuses_partial_results(tmp_path, monkeypatch):
+    from eval import rescore
+    monkeypatch.setattr(run, "RESULTS_DIR", str(tmp_path / "results"))
+    monkeypatch.setattr(run, "BASELINE_DIR", str(tmp_path / "baselines"))
+    path = write(tmp_path, [row("d1", passed=True), row("d2", q="cs_basic:3", passed=False)])
+    run.main(["--split", "dev", "--repeats", "1", "--limit", "1", "--data", path, "--yes"],
+             ask=lambda p, spec, used: {"score": 80}, log=lambda *a: None)
+    assert rescore.main(["--latest", "dev", "--data", path], log=lambda *a: None)["pass_agreement"] == 1.0
+    with pytest.raises(SystemExit):
+        rescore.main(["--latest", "dev", "--data", path, "--save-baseline"], log=lambda *a: None)
