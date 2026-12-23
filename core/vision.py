@@ -10,7 +10,7 @@ import time
 import urllib.error
 import urllib.request
 
-from core.review import (AI_DEADLINE, GEMINI_URL, OPENAI_DEFAULT_MODEL, OPENAI_URL, ReviewError, _budget,
+from core.review import (AI_DEADLINE, GEMINI_URL, OPENAI_DEFAULT_MODEL, OPENAI_TIMEOUT, OPENAI_URL, ReviewError, _budget,
                          available_providers, gemini_schema, openai_schema)
 
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
@@ -60,7 +60,8 @@ def ask_vision(prompt: str, image: bytes, mime: str, spec: dict, timeout: float 
     last = ReviewError("no_provider", "AI 키가 없음")
     for name in available_providers():
         try:
-            attempt = _budget(timeout, deadline_at)
+            # GPT는 상한을 둬서 마감 안에 Gemini도 시도할 시간을 남긴다
+            attempt = _budget(min(timeout, OPENAI_TIMEOUT) if name == "openai" else timeout, deadline_at)
         except ReviewError as e:
             last = e
             break

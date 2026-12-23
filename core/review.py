@@ -25,6 +25,8 @@ FALLBACK_MODEL = os.environ.get("GEMINI_FALLBACK_MODEL", "gemini-flash-latest")
 # 노션 조회(최대 ~16초)와 디스코드 전송(최대 ~20초)까지 끝나도록 잡는다.
 AI_DEADLINE = float(os.environ.get("AI_DEADLINE_SECONDS", "45"))
 MIN_ATTEMPT_SECONDS = 3.0  # 남은 시간이 이보다 적으면 새로 시도하지 않는다
+# GPT가 마감을 다 쓰면 Gemini가 시도조차 못 한다 → GPT 한 번에 기다리는 상한 (남은 ~20초는 Gemini 몫)
+OPENAI_TIMEOUT = float(os.environ.get("OPENAI_TIMEOUT_SECONDS", "25"))
 
 
 def _budget(timeout: float, deadline_at: float | None) -> float:
@@ -228,7 +230,7 @@ def _openai_post(body: dict, api_key: str, timeout: float) -> dict:
         return json.loads(res.read())
 
 
-def ask_openai(prompt: str, api_key: str | None = None, model: str | None = None, timeout: float = 45.0,
+def ask_openai(prompt: str, api_key: str | None = None, model: str | None = None, timeout: float = OPENAI_TIMEOUT,
                spec: dict | None = None, deadline_at: float | None = None) -> dict:
     api_key = api_key or os.environ["OPENAI_API_KEY"]
     model = model or os.environ.get("OPENAI_MODEL") or OPENAI_DEFAULT_MODEL

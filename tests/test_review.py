@@ -328,3 +328,49 @@ def test_failed_code_review_refunds_quota(monkeypatch):
         raise ReviewError("busy")
     tg.handler_module.run_code_review(job, send_post=lambda u, p: None, fetch=lambda *a: "code", ask=busy, repo=repo)
     assert repo._ai == 0
+
+
+def test_gemini_is_tried_within_deadline_when_gpt_times_out(monkeypatch):
+    """GPT가 끝까지 응답하지 않아도 전체 마감(45초) 안에 Gemini가 충분한 시간을 받아 실제로 채점한다"""
+    import time as time_mod
+    from core import review
+    clock = _Clock()
+    monkeypatch.setattr(time_mod, "monotonic", clock.monotonic)
+    monkeypatch.setenv("OPENAI_API_KEY", "k")
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+    gemini_timeouts = []
+
+    def gemini_ok(url, key, body, timeout):
+        gemini_timeouts.append(timeout)
+        clock.now += 3  # Gemini는 3초 만에 답한다
+        return {"candidates": [{"content": {"parts": [{"text": '{"score": 80}'}]}}]}
+
+    monkeypatch.setattr(review, "_openai_post", lambda body, key, timeout: clock.hang(timeout))
+    monkeypatch.setattr(review, "_post", gemini_ok)
+    start = clock.now
+    assert review.ask_ai("p", spec={"score": "integer"}) == {"score": 80}
+    gpt_wait = clock.timeouts[0]
+    print(f"GPT 대기 {gpt_wait}s → Gemini 타임아웃 {gemini_timeouts[0]:.0f}s, 총 {clock.now - start:.0f}s")
+    assert gpt_wait <= 25 and gemini_timeouts[0] >= 15 and clock.now - start <= review.AI_DEADLINE
+
+
+def test_vision_tries_gemini_when_gpt_times_out(monkeypatch):
+    import time as time_mod
+    from core import review, vision
+    clock = _Clock()
+    monkeypatch.setattr(time_mod, "monotonic", clock.monotonic)
+    monkeypatch.setenv("OPENAI_API_KEY", "k")
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+    calls = []
+
+    def post(url, body, headers, timeout):
+        calls.append((url, timeout))
+        if "openai" in url:
+            return clock.hang(timeout)
+        clock.now += 3
+        return {"candidates": [{"content": {"parts": [{"text": '{"ok": "yes"}'}]}}]}
+
+    monkeypatch.setattr(vision, "_post", post)
+    start = clock.now
+    assert vision.ask_vision("p", b"img", "image/png", {"ok": "string"}) == {"ok": "yes"}
+    assert calls[0][1] <= 25 and calls[1][1] >= 15 and clock.now - start <= review.AI_DEADLINE
