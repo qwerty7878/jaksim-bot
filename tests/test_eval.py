@@ -158,7 +158,7 @@ def test_label_cli_fills_and_saves(tmp_path):
 def test_label_pass_only_shows_reference_and_keeps_key_labels(tmp_path):
     path = write(tmp_path, [row("d1"), row("d2", q="cs_basic:3", keys=["충족", None, None])])
     shown, prompts = [], []
-    answers = iter(["  Y ", "n\t"])  # 앞뒤 공백·대소문자 무시
+    answers = iter(["  2 ", "1\t", "2"])  # d1 합격, d2 불합격 (앞뒤 공백 무시), 끝에 2=저장
 
     def read(prompt):
         prompts.append(prompt)
@@ -168,15 +168,28 @@ def test_label_pass_only_shows_reference_and_keeps_key_labels(tmp_path):
     rows = ds.load(path)
     assert done == 2 and [r["human_pass"] for r in rows] == [True, False]
     assert rows[0]["human_keys"] == [None, None, None] and rows[1]["human_keys"] == ["충족", None, None]
-    assert all("이 답변을 면접에서 통과시키겠습니까? y/n" in p for p in prompts) and len(prompts) == 2
+    assert all("이 답변을 면접에서 통과시키겠습니까? 1=불합격, 2=합격" in p for p in prompts[:2])
     text = "\n".join(shown)
     assert "[정답 참고]" in text and "배열은 연속 메모리라 인덱스 접근 O(1)" in text
+    # 틀렸거나 빠진 내용을 묻는 문장이 답변보다 먼저 나온다
+    assert text.index("이 답변에 틀렸거나 빠진 내용이 있나요?") < text.index("[답변]")
+    assert "합격 1개 · 불합격 1개" in text
+
+
+def test_label_pass_only_rejects_y_n_and_does_not_save_without_confirm(tmp_path):
+    path = write(tmp_path, [row("d1"), row("d2", q="cs_basic:3")])
+    before = open(path, encoding="utf-8").read()
+    answers = iter(["y", "n", "2", "2", "3", "1"])  # y/n은 받지 않음 → 2, 2 / 저장 질문에 3(잘못)→1=저장 안 함
+    shown = []
+    assert label.main(["--data", path, "--pass-only"], read=lambda p: next(answers), out=shown.append) == 0
+    assert open(path, encoding="utf-8").read() == before  # 확인 전에는 파일을 바꾸지 않는다
+    assert "합격 2개 · 불합격 0개" in "\n".join(shown)
 
 
 def test_label_b_goes_back_to_previous_answer(tmp_path):
     path = write(tmp_path, [row("d1"), row("d2", q="cs_basic:3"), row("d3", q="cs_basic:5")])
-    # d1 y → d2에서 b → d1 다시 n → d2 y → d3에서 b → d2 다시 n → d3 y
-    answers = iter(["b", "y", "b", "n", "y", "b", "n", "y"])  # 첫 b는 돌아갈 곳이 없어 d1을 다시 묻는다
+    # d1에서 b(돌아갈 곳 없음) → d1 2 → d2에서 b → d1 다시 1 → d2 2 → d3에서 b → d2 다시 1 → d3 2 → 저장 2
+    answers = iter(["b", "2", "b", "1", "2", "b", "1", "2", "2"])
     shown = []
     done = label.main(["--data", path, "--pass-only"], read=lambda p: next(answers), out=shown.append)
     rows = ds.load(path)

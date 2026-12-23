@@ -34,11 +34,13 @@
 python -m eval.label             # 빈 칸만 차례로. AI 점수는 보여 주지 않는다
 python -m eval.label --split dev
 python -m eval.label --redo d003
-python -m eval.label --pass-only --split dev   # 합격 여부만 ("이 답변을 면접에서 통과시키겠습니까? y/n")
+python -m eval.label --pass-only --split dev   # 합격 여부만
 ```
 
-- `--pass-only`: 채점 핵심은 `[정답 참고]` 로 보여 주기만 하고 합격 여부만 묻는다. `human_keys` 는 그대로 둔다.
-  합격 일치율 기준값은 `human_pass` 만 있으면 측정·저장된다.
+- `--pass-only`: 답변마다 "이 답변에 틀렸거나 빠진 내용이 있나요?"를 먼저 보여 주고, 채점 핵심은 `[정답 참고]` 로만 보여 준다.
+  합격 여부는 **1=불합격, 2=합격** (y/n은 받지 않음). 끝에 합격·불합격 개수를 보여 주고 `2` 를 눌러야 저장한다.
+  저장 전에는 파일을 바꾸지 않는다. `human_keys` 는 그대로 둔다. 합격 일치율 기준값은 `human_pass` 만 있으면 저장된다.
+- AI 채점 결과는 어디에도 보여 주지 않는다.
 - 입력 앞뒤 공백은 무시한다. `b` = 이전 답변으로 돌아가 다시 입력, `s` = 건너뛰기, `q` = 끝.
 
 JSONL 파일을 직접 고쳐도 된다. 채운 뒤 `python -c "from eval import dataset as d; r=d.load(); d.validate(r); print(d.progress(r))"` 로 형식을 확인한다.
