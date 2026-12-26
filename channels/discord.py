@@ -130,6 +130,35 @@ def grade_message(view: dict) -> str:
     return "\n".join(lines)[:1990]
 
 
+def explain_menu(discord_id: str, qid: int, keys: list[str]) -> list[dict]:
+    """채점 결과에 붙는 '해설 보기' 메뉴. 핵심 하나를 고르면 그 핵심만 해설한다"""
+    return [{"type": 1, "components": [{
+        "type": 3, "custom_id": f"ex:{discord_id}:{qid}", "placeholder": "📖 해설 보기: 궁금한 핵심을 고르세요",
+        "options": [{"label": k if len(k) <= 100 else k[:99] + "…", "value": str(i)}
+                    for i, k in enumerate(keys[:25])]}]}]
+
+
+def explain_message(view: dict) -> dict:
+    """핵심 해설 (본인에게만). 해설이 있으면 인용·출처 링크·MIT 고지를 항상 함께 보여 준다"""
+    if view.get("note"):
+        text = f"⚠️ {view['note']}"
+    elif not view["ok"]:
+        why = ("찾아 둔 자료에 이 핵심을 직접 설명하는 내용이 부족해서" if view["reason"] == "insufficient"
+               else "해설의 근거 문장을 자료에서 확인하지 못해서")
+        text = f"📖 **{view['key']}**\n\n{why} 해설을 만들지 않았어요."
+    else:
+        cut = lambda t, n: t if len(t) <= n else t[:n - 1] + "…"  # noqa: E731
+        lic = view["license"]
+        title = view["title"].replace("[", "(").replace("]", ")")
+        text = "\n".join([
+            f"📖 **{view['key']}**", "", cut(view["explanation"], 700), "",
+            f"> {cut(view['quote'], 300)}", "",
+            f"🔗 출처: [{cut(title, 120)}](<{view['url']}>)",
+            f"-# {lic['name']} · {lic['copyright']} · [고지 전문](<{lic['url']}>)",
+            "-# AI가 위 자료를 근거로 쓴 해설이에요. 틀릴 수 있으니 출처를 함께 확인해 주세요"])
+    return {"content": text, "allowed_mentions": {"parse": []}}
+
+
 def interview_modal(track: str, label: str, question: str | None, index: int | None = None) -> dict:
     """답변 입력 창. 위쪽에 질문 전체를 글로 보여 주고(Text Display), 아래에 답변 칸(Label + 여러 줄 입력).
     index 가 있으면 미션의 그 질문을 채점한다 (같은 종류가 여러 개일 때)"""

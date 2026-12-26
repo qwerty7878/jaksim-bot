@@ -78,7 +78,7 @@ def _edit_original(application_id: str, token: str, content) -> None:
     urllib.request.urlopen(req, timeout=10).close()
 
 
-def _run_interview_submit(job: dict, notion=None, ask=None, edit=None) -> str:
+def _run_interview_submit(job: dict, notion=None, ask=None, edit=None) -> str | dict:
     """면접 답변 채점 -> (통과하면) 미션 메시지 수정 -> 본인에게 결과 문구"""
     import datetime as dt
     from channels import discord
@@ -101,7 +101,26 @@ def _run_interview_submit(job: dict, notion=None, ask=None, edit=None) -> str:
             view = mission_view(job["discord_id"], today_kst(), m["items"], int(p.get("baseLevel") or 0) or None,
                                 streak=int(p.get("streak") or 0), notes=m.get("notes"))
             (edit or discord.edit)(url, m["messageId"], discord.mission_message(view))
-    return discord.grade_message(out["view"])
+    text = discord.grade_message(out["view"])
+    if out["view"].get("score") is not None and not out["view"]["passed"]:  # 통과 못 한 질문에만 '해설 보기'
+        from core.explain import key_options
+        try:
+            keys = key_options(out["item"].get("track"), out["item"].get("id"), _get_deps()["repo"])
+        except Exception as e:  # 메뉴를 못 붙여도 채점 결과는 보여 준다
+            print(json.dumps({"level": "warn", "explain_menu": repr(e)}))
+            keys = []
+        if keys:
+            return {"content": text, "components": discord.explain_menu(job["discord_id"], out["item"]["id"], keys)}
+    return text
+
+
+def _run_explain(job: dict, ask=None) -> dict:
+    """[해설 보기]에서 고른 핵심의 해설"""
+    from channels.discord import explain_message
+    from core import explain, review
+    from core.mission import today_kst
+    return explain_message(explain.request(job["discord_id"], job["qid"], job["k"], _get_deps()["repo"],
+                                           ask or review.ask_ai, today_kst()))
 
 
 def _rerender_mission(discord_id: str, edit=None) -> None:
@@ -262,6 +281,15 @@ def _component(interaction: dict, base_url: str, context=None) -> dict:
         if item.get("status") == "done":
             return _ephemeral(f"이미 통과한 질문이에요 ({item.get('score', '-')}점).")
         return interview_modal(item["track"], label, item["title"], i)
+
+    # ── 채점 결과의 '해설 보기' 메뉴: ex:<주인 디스코드 ID>:<CS 기본 질문 id>, 값 = 핵심 위치 ──
+    if cid.startswith("ex:"):
+        _, owner, qid = (cid.split(":") + ["", ""])[:3]
+        if owner != discord_id:
+            return _ephemeral("본인 답변의 해설만 볼 수 있어요.")
+        if not (qid.isdigit() and value.isdigit()):
+            return _ephemeral("해설할 핵심을 찾지 못했어요.")
+        return _defer_job(interaction, "explain", context, qid=int(qid), k=int(value))
 
     # ── /설정 ──
     if cid in ("set:algo", "set:sql") and value.isdigit():
@@ -508,6 +536,14 @@ def _run_deferred(job: dict) -> dict:
             print(json.dumps({"level": "error", "command": "onboard_boj", "error": repr(e)}))
             payload = "등록 중 문제가 생겼어요. `/시작`을 다시 입력해 주세요."
         _edit_original(job["application_id"], job["token"], payload)
+        return {"ok": True}
+    if job.get("name") == "explain":
+        try:
+            content = _run_explain(job)
+        except Exception as e:
+            print(json.dumps({"level": "error", "command": "explain", "error": repr(e)}))
+            content = "해설을 만드는 중 문제가 생겼어요. 잠시 후 다시 눌러 주세요."
+        _edit_original(job["application_id"], job["token"], content)
         return {"ok": True}
     if job.get("name") == "interview_submit":
         try:

@@ -58,7 +58,9 @@ def make_chunks(sections, size, overlap):
         if cur:
             text = "\n\n".join(f"{title}\n{piece}" for _, title, piece in cur)
             ids = list(dict.fromkeys(sid for sid, _, _ in cur))
-            docs.append(Document(page_content=text, metadata={"sections": ids}))
+            # parts: 청크 안의 어느 글이 어느 구역 것인지 (해설 인용의 출처를 구역까지 밝히는 데 쓴다)
+            docs.append(Document(page_content=text, metadata={
+                "sections": ids, "parts": [[sid, piece] for sid, _, piece in cur]}))
         cur, cur_len = [], 0
 
     for s in sections:

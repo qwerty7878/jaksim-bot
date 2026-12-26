@@ -232,7 +232,7 @@ def pick_item(mission: dict | None, track: str, index: int | None) -> dict | Non
 
 def submit_answer(discord_id: str, track: str, answer: str, repo, notion, ask, day: dt.date, now_iso: str,
                   index: int | None = None) -> dict:
-    """반환: {"view", "updated"(새로 완료됐는지), "mission", "profile"}"""
+    """반환: {"view", "updated"(새로 완료됐는지), "mission", "profile", "item"(채점한 질문)}"""
     answer = (answer or "").strip()
     user_id = repo.find_user_id_by_discord(discord_id)
     if not user_id:
@@ -284,5 +284,5 @@ def submit_answer(discord_id: str, track: str, answer: str, repo, notion, ask, d
     elif result and view.get("score") is not None and hasattr(repo, "save_weak"):  # 채점은 됐는데 통과 못 함
         keep = {k: v for k, v in item.items() if k not in ("status", "doneAt", "score", "retry", "tries")}
         repo.save_weak(user_id, weak_key(item), keep, day + dt.timedelta(days=RETRY_AFTER_DAYS))
-    return {"view": view, "updated": updated, "mission": mission,
+    return {"view": view, "updated": updated, "mission": mission, "item": item,
             "profile": repo.get_profile(user_id) if updated else None}

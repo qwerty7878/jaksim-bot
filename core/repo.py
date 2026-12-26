@@ -15,6 +15,10 @@
 운영용
   PK=USER#{userId}              SK=USAGE#{YYYY-MM-DD}  -> 그날 AI 호출 수 (3일 뒤 자동 삭제)
   PK=DEDUP#{키}                 SK=DEDUP     -> 한 번만 처리할 작업 표시 (7일 뒤 자동 삭제)
+
+해설 보기 색인 (읽기 전용, scripts/load_explain_index.py 로만 넣음)
+  PK=EXPLAIN#{버전}#{CS 기본 질문 id}  SK=INDEX    -> 핵심별 근거 글, 출처, 저작권 표시
+  PK=EXPLAIN#{버전}#LICENSE     SK={자료 이름}  -> MIT 고지 전문
 """
 
 import datetime as dt
@@ -295,6 +299,11 @@ class Repo:
                                    UpdateExpression="SET webhookUrl = :w", ExpressionAttributeValues={":w": webhook_url})
         else:
             self.table.update_item(Key={"PK": f"STUDY#{study_id}", "SK": "META"}, UpdateExpression="REMOVE webhookUrl")
+
+    # ── 해설 보기 색인 (읽기만) ──
+    def get_explain_index(self, qid) -> dict | None:
+        from core.explain import INDEX_VERSION
+        return _plain(self.table.get_item(Key={"PK": f"EXPLAIN#{INDEX_VERSION}#{qid}", "SK": "INDEX"}).get("Item"))
 
     # ── 사용 한도 · 중복 방지 ──
     def consume_ai_quota(self, user_id: str, day: dt.date, limit: int, attr: str = "aiCalls") -> bool:
