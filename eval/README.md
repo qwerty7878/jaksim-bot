@@ -93,7 +93,12 @@ python -m eval.run --split test --final --yes --save-baseline  # test 기준값:
   키워드 검색(BM25) 상위 구역, 구역 단위 임베딩 상위 구역을 모아 정답 후보를 만든다.
 - 정답 표시: `python3 -m eval.rag.label` (표준 라이브러리만). 후보는 섞인 순서로 제목과 본문 일부만 보이고 검색 방식·순위는 숨긴다.
   핵심 하나를 정할 때마다 `gold.progress.json` 에 자동 저장되고, 다시 실행하면 이어서 한다. 전부 표시하면 "저장할까요? y=저장, n=계속 수정" 에서 y일 때만 `gold.json` 을 쓴다.
-- 정답 자동 표시(직접 표시 대신): `python3 -m eval.rag.judge --yes` (GPT·Gemini 교차 판정, 유료, 재시도 포함 최대 60회) →
-  `python3 -m eval.rag.check` (두 AI가 다른 핵심 전부 + 일치 핵심 무작위 5개만 y/n 확인, 자동 저장·이어서 하기) → `gold.json`.
-  정답은 AI가 만들고 사람이 일부 확인한 것이다. 기록은 [experiments.md](experiments.md).
+- 지금 쓰는 정답: `python3 -m eval.rag.judge --yes` (GPT·Gemini 교차 판정, 유료, 재시도 포함 최대 60회) →
+  `python3 -m eval.rag.gold_ai` (호출 없음, 엄격·넓음 두 기준의 정답과 A·B 적중률).
+  **AI 2종의 판정으로 만든 정답이며 사람 검수는 하지 않음.** 핵심의 내용이 빠진 구역은 원문 점검(`rag/gold_review.json`, Claude)으로 뺐다.
+  기록은 [experiments.md](experiments.md). 일부를 사람이 y/n으로 확인하는 `eval.rag.check` 는 중간에 멈춰 결과를 쓰지 않는다.
+- 해설 보기 색인: `.venv-eval/bin/python -m eval.rag.export` → `eval/rag_data/explain_index.json` (CS 기본 질문 120개·핵심 409개의 상위 3개 청크, 호출 없음).
+  `python3 scripts/load_explain_index.py` (미리보기) → `--apply` 로 DynamoDB에 새 키(`EXPLAIN#<버전>#…`)만 추가한다. 이미 있는 항목은 고치지 않는다.
+  질문 은행의 핵심 문장이나 색인을 바꾸면 `core/explain.py` 의 `INDEX_VERSION` 을 올리고 다시 만들어 넣는다.
+- 해설 예시: `python3 -m eval.rag.examples --yes --max-calls 20` (유료)
 - 핵심 20개는 `eval/rag/keys.json`. 정답은 구역 단위라 청크 크기와 무관하게 채점한다: 상위 3개 청크 중 하나라도 정답 구역에 걸치면 적중.
