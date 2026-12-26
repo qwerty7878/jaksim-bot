@@ -89,29 +89,59 @@ def test_build_query_is_short_enough_for_app_search():
     assert len(q) <= 100 and len(q.split()) <= 8
 
 
+def test_theme_query_fits_app_search_limit():
+    from core.recommend import POPULAR, THEMES
+    for t in THEMES:
+        q = build_query("a" * 20, 10, 13, POPULAR, t)
+        assert len(q) <= 100 and len(q.split()) <= 8
+
+
 def test_pick_algorithm_three_slots_around_base_level():
+    from core.recommend import THEMES
     client = FakeSolvedAc()
     picked = pick_algorithm(client, "hj", 13)  # 골드3 기준
     assert [p["label"] for p in picked] == ["쉬움", "적당", "도전"]
-    assert client.queries[0].startswith("*s3..s1")  # 8..10
-    assert client.queries[1].startswith("*g5..g4")  # 11..12
-    assert client.queries[2].startswith("*g3..g2")  # 13..14
+    assert client.queries[0].startswith("*s4..s1")
+    assert client.queries[1].startswith("*s2..g5")
+    assert client.queries[2].startswith("*g5..g3")
+    themes = [q.split("#")[-1] for q in client.queries[:3]]
+    assert len(set(themes)) == 3 and set(themes) <= set(THEMES)  # 문제마다 다른 테마
+    assert all("s#3000.." in q for q in client.queries[:3])
 
 
-def test_pick_algorithm_falls_back_when_no_popular_problem():
-    q_any = build_query("hj", 8, 10, None)
-    client = FakeSolvedAc(results={q_any: {"id": 7, "title": "t", "level": 9}})
-    picked = pick_algorithm(client, "hj", 13)
-    assert picked[0]["id"] == 7
+def test_pick_algorithm_relaxes_popularity_then_theme():
+    class Client:
+        def __init__(self):
+            self.queries = []
+
+        def random_problem(self, q):
+            self.queries.append(q)
+            if q == build_query("hj", 7, 10, 300):
+                return {"id": 7, "title": "t", "level": 9}
+            if len(self.queries) == 1:
+                raise SolvedAcError("http_400")  # 검색어를 거절해도 다음 조건으로 넘어간다
+            return None
+    c = Client()
+    assert [p["id"] for p in pick_algorithm(c, "hj", 13, 1)] == [7]
+    assert [q.split("s#")[1].split("..")[0] for q in c.queries] == ["3000", "3000", "1000", "1000", "1000", "300"]
 
 
-def test_sql_list_starts_easy_on_start_date():
+def test_pick_algorithm_still_raises_on_outage():
+    class Down:
+        def random_problem(self, q):
+            raise SolvedAcError("network")
+    with pytest.raises(SolvedAcError):
+        pick_algorithm(Down(), "hj", 13)
+
+
+def test_sql_list_starts_at_level_3_and_skips_level_1():
     from core.recommend import SQL_START, load_sql_problems
     problems = load_sql_problems()
-    assert len(problems) == 106 and len({p["id"] for p in problems}) == 106
-    assert pick_sql(problems, SQL_START)["level"] == 1
-    assert pick_sql(problems, SQL_START + dt.timedelta(days=106)) == problems[0]  # 한 바퀴 돌면 처음부터
-    assert [p["level"] for p in problems] == sorted(p["level"] for p in problems)
+    levels = [p["level"] for p in problems]
+    assert len({p["id"] for p in problems}) == len(problems)
+    assert list(dict.fromkeys(levels)) == [3, 4, 5, 2]
+    assert pick_sql(problems, SQL_START)["level"] == 3
+    assert pick_sql(problems, SQL_START + dt.timedelta(days=len(problems))) == problems[0]  # 한 바퀴 돌면 처음부터
 
 
 def test_pick_sql_rotates_by_date():

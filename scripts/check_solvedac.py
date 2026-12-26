@@ -11,8 +11,9 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from core.recommend import build_query  # noqa: E402
+from core.recommend import FAIRLY_POPULAR, POPULAR, SLOTS, THEMES, build_query, pick_algorithm  # noqa: E402
 from core.solvedac import SolvedAcClient, SolvedAcError  # noqa: E402
+from core.tiers import level_to_korean  # noqa: E402
 
 
 def main() -> None:
@@ -53,6 +54,21 @@ def main() -> None:
         print("  ", c.random_problem(q))
     except SolvedAcError as e:
         print("   실패:", e.code, e.detail)
+        return
+
+    base = user["level"] or 6
+    print("5) 테마마다 쉬움/적당/도전 문제가 있는지 (푼 사람 수 기준, x = 없음)")
+    for theme in THEMES:
+        row = []
+        for label, lo, hi in SLOTS:
+            hit = next((n for n in (POPULAR, FAIRLY_POPULAR)
+                        if c.random_problem(build_query(user["handle"], base + lo, base + hi, n, theme))), "x")
+            row.append(f"{label} {hit}")
+        print(f"   {theme}: " + " · ".join(row))
+
+    print("6) 미션 예시")
+    for p in pick_algorithm(c, user["handle"], base):
+        print(f"   [{p['label']}] {p['id']} {p['title']} ({level_to_korean(p['level'])})")
 
 
 if __name__ == "__main__":
