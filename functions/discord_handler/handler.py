@@ -688,7 +688,7 @@ def run_mail_job(job: dict, repo=None, notion=None, ask=None, rerender=None, sle
     if not db or notion is None:
         return {"ok": False, "error": "notion_not_connected"}
 
-    apps = applications.load_applications(notion, db)
+    apps = applications.merge_mail_days(applications.load_applications(notion, db), repo.get_apply_days(uid))
     with_applied = bool(profile.get("applyDateProp"))
     if not with_applied:  # 처음 한 번: 지원 현황 DB에 '지원일' 속성을 추가해 둔다
         try:
@@ -697,6 +697,7 @@ def run_mail_job(job: dict, repo=None, notion=None, ask=None, rerender=None, sle
             with_applied = True
         except NotionError as e:
             print(json.dumps({"level": "warn", "apply_date_prop": e.code}))
+    columns = set(notion.get_database(db).get("properties") or {}) or None  # 사용자가 지운 열에는 쓰지 않는다
     actions = []
     busy_streak = 0
     for m in job["messages"]:
@@ -717,7 +718,8 @@ def run_mail_job(job: dict, repo=None, notion=None, ask=None, rerender=None, sle
             busy_streak = 0
             if event:
                 mail_date = m.get("date") or day.isoformat()
-                action = applications.apply_mail_event(notion, db, apps, event, mail_date, with_applied)
+                action = applications.apply_mail_event(notion, db, apps, event, mail_date, with_applied, columns,
+                                                       save_day=lambda pid, d: repo.save_apply_day(uid, pid, d))
                 action["kind"] = event["kind"]
                 mail_day = applications._date(mail_date)
                 action["mailDay"] = mail_day.isoformat() if mail_day else None  # Lambda 응답이 되므로 JSON으로 바꿀 수 있는 값만
@@ -731,10 +733,11 @@ def run_mail_job(job: dict, repo=None, notion=None, ask=None, rerender=None, sle
                 if busy_streak >= 2:  # 계속 막히면 나머지는 다음 전송으로 미룬다 (AI에 요청을 몰지 않게)
                     break
     changed = [a for a in actions if a["action"] != "unchanged"]
-    # 오늘 받은 지원 완료 메일만 오늘 1일1지원으로 센다 (백필로 들어온 지난 메일은 기록만)
-    if any(a.get("kind") == "applied" and a["action"] != "unchanged" and a.get("mailDay") == day.isoformat() for a in actions):
+    # 오늘 받은 지원 완료 메일만 오늘 1일1지원으로 센다. 이미 표에 있던 회사여도 세고, 백필로 들어온 지난 메일은 기록만
+    applied_today = any(a["kind"] == "applied" and a["mailDay"] == day.isoformat() for a in actions)
+    if applied_today:
         _auto_apply_proof(repo, profile, day)
-    if changed:
+    if changed or applied_today:
         applications.sync_today(repo, notion, profile, day, dt.datetime.now(KST).isoformat())
         (rerender or _rerender_mission)(profile.get("discordId"))
     print(json.dumps({"level": "info", "mail_job": len(job["messages"]),

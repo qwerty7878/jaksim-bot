@@ -36,13 +36,15 @@ def _date(value: str | None) -> dt.date | None:
 
 def parse_page(page: dict) -> dict:
     from core.notion import prop_value
+    # '제출 여부' 열을 지운 표는 지원한 곳만 적는 표로 본다 (없는 열을 '미제출'로 읽지 않게)
+    has_submitted = PROPS["submitted"] in (page.get("properties") or {})
     return {
         "pageId": page.get("id"),
         "url": page.get("url"),
         "company": (prop_value(page, PROPS["company"]) or "").strip() or "(이름 없음)",
         "stage": prop_value(page, PROPS["stage"]) or "서류",
         "deadline": _date(prop_value(page, PROPS["deadline"])),
-        "submitted": bool(prop_value(page, PROPS["submitted"])),
+        "submitted": bool(prop_value(page, PROPS["submitted"])) if has_submitted else True,
         "role": (prop_value(page, PROPS["role"]) or "").strip(),
         "size": prop_value(page, PROPS["size"]),
         "created": _date(page.get("created_time")),
@@ -77,8 +79,19 @@ def daily_goal_item(goal: int) -> list[dict]:
 
 
 def applied_day(a: dict) -> dt.date | None:
-    """지원한 날: '지원일'이 있으면 그 날, 없으면 페이지를 만든 날"""
-    return a.get("applied") or a.get("created")
+    """지원한 날: 노션 '지원일' > 메일로 확인한 날(봇 DB) > 페이지를 만든 날.
+    메일로 만든 행인데 지원 날짜를 모르면(불합격 메일 등) None 이라 어느 날에도 세지 않는다"""
+    if a.get("applied"):
+        return a["applied"]
+    return a["mailDay"] if "mailDay" in a else a.get("created")
+
+
+def merge_mail_days(apps: list[dict], days: dict) -> list[dict]:
+    """봇 DB에 저장한 지원 날짜({페이지 ID: 날짜 또는 None})를 붙인다"""
+    for a in apps:
+        if a["pageId"] in days:
+            a["mailDay"] = days[a["pageId"]]
+    return apps
 
 
 def submitted_today(apps: list[dict], day: dt.date) -> int:
@@ -126,7 +139,7 @@ def sync_today(repo, notion, profile: dict, day: dt.date, now_iso: str) -> dict:
     db = profile.get("notionApplyDbId")
     if not db or notion is None:
         return {"apps": [], "mission": None, "newly": 0}
-    apps = load_applications(notion, db)
+    apps = merge_mail_days(load_applications(notion, db), repo.get_apply_days(profile["userId"]))
     mission = repo.get_mission(profile["userId"], day)
     if not mission:
         return {"apps": apps, "mission": None, "newly": 0}
@@ -161,27 +174,41 @@ def _props(company: str | None = None, role: str | None = None, stage: str | Non
 
 
 def apply_mail_event(notion, database_id: str, apps: list[dict], event: dict, mail_date: str,
-                     with_applied: bool = False) -> dict:
+                     with_applied: bool = False, columns: set | None = None, save_day=None) -> dict:
     """채용 메일 하나를 노션 지원 현황에 반영. 단계는 앞으로만 간다 (늦게 온 메일이 되돌리지 않게).
+    columns: 노션 DB에 실제로 있는 열. 사용자가 지운 열에 쓰면 노션이 요청 전체를 거절하므로 빼고 쓴다 (None이면 모두 있음)
+    save_day(페이지 ID, 날짜 또는 None): 메일로 확인한 지원 날짜를 봇 DB에 저장. 노션에 '지원일' 열이 없어도 지원한 날을 안다
     반환: {"action": created|advanced|noted|unchanged, "company", "stage"}"""
     from core.mailparse import KINDS, same_company
     from core.notion import NotionError
+    has = lambda props: {k: v for k, v in props.items() if columns is None or k in columns}  # noqa: E731
+    mail_day = _date(mail_date) if event["kind"] == "applied" else None  # 지원 완료 메일만 지원한 날을 알려 준다
+
+    def remember(a: dict) -> None:
+        if save_day:
+            save_day(a["pageId"], mail_day)
+        a["mailDay"] = mail_day
+
     app = next((a for a in apps if same_company(a["company"], event["company"])), None)
     stage = event["stage"]
     note = f"📧 {mail_date[:10]} {KINDS[event['kind']]} 메일 (작심삼백일 자동 기록)"
 
     if app is None:
-        applied = _date(mail_date) if with_applied and event["kind"] == "applied" else None
+        applied = mail_day if with_applied else None
         props = _props(event["company"], event["role"], stage if stage in STAGES else "서류", True, applied)
-        page = notion.create_page(database_id, props)
+        page = notion.create_page(database_id, has(props))
+        new = parse_page(page)
+        apps.append(new)
+        remember(new)  # 메모 쓰기가 실패해도 '오늘 추가한 행'으로 세지 않게 먼저 저장
         if stage not in STAGES:  # 불합격처럼 단계가 없는 메일로 처음 알게 된 경우
             notion.append_text(page["id"], note)
-        apps.append(parse_page(page))
         return {"action": "created", "company": event["company"], "stage": stage}
 
+    if mail_day and (applied_day(app) is None or mail_day > applied_day(app)):  # 늦게 온 지난 메일은 날짜를 되돌리지 않는다
+        remember(app)
     rank = {s: i for i, s in enumerate(STAGES)}
     if stage in rank and rank[stage] > rank.get(app["stage"], 0):
-        notion.update_page(app["pageId"], _props(stage=stage, submitted=True))
+        notion.update_page(app["pageId"], has(_props(stage=stage, submitted=True)))
         app.update(stage=stage, submitted=True)
         notion.append_text(app["pageId"], note)
         return {"action": "advanced", "company": app["company"], "stage": stage}

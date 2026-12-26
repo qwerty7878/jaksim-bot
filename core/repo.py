@@ -348,6 +348,16 @@ class Repo:
         """claim_once 표시를 지운다 (처리에 실패해서 다음에 다시 시도해야 할 때)"""
         self.table.delete_item(Key={"PK": f"DEDUP#{key}", "SK": "DEDUP"})
 
+    # ── 메일로 확인한 지원 날짜 (노션 페이지별) ──
+    def save_apply_day(self, user_id: str, page_id: str, day: dt.date | None) -> None:
+        """day=None: 메일로 만든 행이지만 지원한 날을 모름 (불합격 메일 등)"""
+        self.table.put_item(Item={"PK": f"USER#{user_id}", "SK": f"APPLYDAY#{page_id}",
+                                  "day": day.isoformat() if day else None})
+
+    def get_apply_days(self, user_id: str) -> dict:
+        return {it["SK"].split("#", 1)[1]: dt.date.fromisoformat(it["day"]) if it.get("day") else None
+                for it in self._query_all(f"USER#{user_id}", "APPLYDAY#")}
+
     # ── 메일 연결 (Apps Script) ──
     def save_mail_link(self, user_id: str) -> tuple[str, str]:
         """새 연결 키·비밀값을 만들고 예전 것은 지운다. (key, secret) 반환"""

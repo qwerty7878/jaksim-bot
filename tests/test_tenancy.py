@@ -201,3 +201,14 @@ def test_set_mission_item_with_nested_value(repo):
     assert repo.set_mission_item("u", D, 1, "a", {"progress": 2})
     items = repo.get_mission("u", D)["items"]
     assert items[0]["proof"] == {"source": "notion", "title": "기사"} and items[1]["progress"] == 2
+
+
+def test_apply_days_are_saved_per_user_and_deleted_on_leave(repo):
+    register(repo, "1")
+    uid = repo.find_user_id_by_discord("1")
+    repo.save_apply_day(uid, "p1", dt.date(2026, 12, 8))
+    repo.save_apply_day(uid, "p2", None)  # 불합격 메일로 만든 행: 지원한 날을 모름
+    repo.save_apply_day("other", "p3", D)
+    assert repo.get_apply_days(uid) == {"p1": dt.date(2026, 12, 8), "p2": None}
+    repo.delete_user(uid, "1")
+    assert repo.get_apply_days(uid) == {}

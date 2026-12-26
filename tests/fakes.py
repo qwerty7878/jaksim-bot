@@ -22,6 +22,12 @@ class TenancyFake:
         else:
             self.profile.update(fields)
 
+    def save_apply_day(self, uid, page_id, day):
+        self.__dict__.setdefault("_apply_days", {})[(uid, page_id)] = day
+
+    def get_apply_days(self, uid):
+        return {p: d for (u, p), d in self.__dict__.get("_apply_days", {}).items() if u == uid}
+
     def list_studies(self):
         return getattr(self, "_studies", [])
 
