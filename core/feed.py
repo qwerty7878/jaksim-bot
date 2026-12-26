@@ -1,7 +1,7 @@
 """직군 라운지 자동 피드: 기업 기술 블로그 새 글 -> AI 세 줄 요약 + 면접 질문 -> 라운지 포럼 글 + [내 스크랩에 담기].
 
 원문은 옮기지 않는다: 제목·링크와, 피드가 공개한 짧은 소개를 바탕으로 AI가 새로 쓴 요약만 올린다.
-피드 주소는 2026-12-21에 살아 있는 것을 확인했다 (네이버 D2는 확인하지 못해 뺐다).
+피드 주소는 2026-12-26에 살아 있는 것을 확인했다 (네이버 D2는 확인하지 못해 뺐고, 우아한형제들은 AWS 접속을 403으로 막아 뺐다).
 """
 
 import datetime as dt
@@ -16,9 +16,11 @@ import xml.etree.ElementTree as ET
 FEEDS = {
     "dev": [
         ("토스", "https://toss.tech/rss.xml"),
-        ("우아한형제들", "https://techblog.woowahan.com/feed/"),
         ("카카오", "https://tech.kakao.com/feed/"),
         ("당근", "https://medium.com/feed/daangn"),
+        ("무신사", "https://medium.com/feed/musinsa-tech"),
+        ("여기어때", "https://techblog.gccompany.co.kr/feed"),
+        ("요기요", "https://techblog.yogiyo.co.kr/feed"),
     ],
 }
 MAX_POSTS_PER_DAY = 3
