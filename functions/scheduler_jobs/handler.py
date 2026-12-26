@@ -3,6 +3,7 @@
 event = {"job": "morning"}  -> 모든 사용자의 오늘 미션 생성 + 디스코드 채널에 전송
          이미 오늘 미션이 있는 사람은 건너뛴다 (하루 한 번).
 event = {"job": "morning", "force": true}  -> 테스트용: 오늘 미션을 새로 뽑아 다시 보낸다
+event = {"job": "reroll"}  -> 수동: 오늘 미션의 안 푼 백준 문제만 새로 뽑고 같은 메시지를 다시 그린다 (완료 기록은 그대로)
 event = {"job": "evening"}  -> 밤 10시: 오늘 미션이 남은 사람에게만 리마인드
 event = {"job": "judge"}    -> 자정 직후: 어제 미션 성공/실패 판정, 연속 기록 갱신, 결과 요약 1개 전송
 event = {"job": "judge", "date": "2026-12-19"}  -> 테스트용: 그 날짜를 판정
@@ -17,9 +18,10 @@ import os
 from channels import discord
 from core.daily import judge as judge_items, next_streak, remind_view, summary_view
 from core.mission import KST, build_mission, mission_view, today_kst
-from core.recommend import load_sql_problems
+from core.recommend import load_sql_problems, pick_algorithm
 from core.solvedac import SolvedAcError
 from core.tenancy import study_groups
+from core.tiers import DEFAULT_LEVEL
 
 
 def get_notion():
@@ -167,6 +169,41 @@ def morning(repo, client, webhook_url: str, force: bool = False, send=discord.po
     return result
 
 
+def reroll(repo, client, webhook_url: str, edit=discord.edit) -> dict:
+    """오늘 미션의 안 푼 백준 문제만 지금 추천 기준으로 바꾼다. 완료한 항목과 다른 미션은 건드리지 않고, 새 메시지도 보내지 않는다"""
+    day = today_kst()
+    changed, redrawn, failed = 0, 0, []
+    for group in study_groups(repo, webhook_url):
+        for profile in group["profiles"]:
+            user_id = profile["userId"]
+            try:
+                mission = repo.get_mission(user_id, day)
+                if not mission:
+                    continue
+                algo = [(i, it) for i, it in enumerate(mission["items"]) if it["type"] == "algorithm"]
+                todo = [(i, it) for i, it in algo if it.get("status") != "done"]
+                picks = pick_algorithm(client, profile.get("solvedHandle") or profile["bojHandle"],
+                                       int(profile.get("baseLevel") or DEFAULT_LEVEL), len(algo)) if todo else []
+                used = {int(it["id"]) for _, it in algo}
+                for i, it in todo:  # 같은 칸(쉬움·적당·도전)의 새 문제로. 못 찾은 칸은 원래 문제를 둔다
+                    new = next((p for p in picks if p["label"] == it.get("label") and p["id"] not in used), None)
+                    if new:
+                        used.add(new["id"])
+                        changed += repo.set_mission_item(user_id, day, i, it["id"], {k: new[k] for k in ("id", "title", "level")})
+                mission = repo.get_mission(user_id, day) or mission  # 그 사이 완료된 항목까지 반영해 그린다
+                if mission.get("messageId"):
+                    view = mission_view(profile["discordId"], day, mission["items"], int(profile.get("baseLevel") or 0) or None,
+                                        streak=int(profile.get("streak") or 0), notes=mission.get("notes"))
+                    edit(group["webhook"], mission["messageId"], discord.mission_message(view))
+                    redrawn += 1
+            except (SolvedAcError, OSError, KeyError) as e:
+                print(json.dumps({"level": "error", "user": user_id, "error": repr(e)}))
+                failed.append(user_id)
+    result = {"job": "reroll", "date": day.isoformat(), "changed": changed, "redrawn": redrawn, "failed": failed}
+    print(json.dumps(result))
+    return result
+
+
 def evening(repo, webhook_url: str, now: dt.datetime | None = None, send=discord.post, notion="auto",
             solved="auto") -> dict:
     now = (now or dt.datetime.now(KST)).astimezone(KST)
@@ -299,6 +336,10 @@ def handler(event, context):
         from core.repo import Repo
         from core.solvedac import SolvedAcClient
         return morning(Repo(), SolvedAcClient(), os.environ["DISCORD_WEBHOOK_URL"], bool(event.get("force")))
+    if job == "reroll":
+        from core.repo import Repo
+        from core.solvedac import SolvedAcClient
+        return reroll(Repo(), SolvedAcClient(), os.environ["DISCORD_WEBHOOK_URL"])
     if job == "weekly":
         from core.repo import Repo
         return weekly(Repo())

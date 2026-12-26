@@ -212,3 +212,43 @@ def test_apply_days_are_saved_per_user_and_deleted_on_leave(repo):
     assert repo.get_apply_days(uid) == {"p1": dt.date(2026, 12, 8), "p2": None}
     repo.delete_user(uid, "1")
     assert repo.get_apply_days(uid) == {}
+
+
+def test_reroll_changes_only_unsolved_algorithm_problems(repo, monkeypatch):
+    """오늘 미션 다시 뽑기: 안 푼 백준만 바뀌고 완료 기록·다른 항목·메시지 ID는 그대로 (실제 저장소 코드)"""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("sched_reroll", os.path.join(ROOT, "functions", "scheduler_jobs", "handler.py"))
+    sched = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(sched)
+    monkeypatch.setattr(sched, "today_kst", lambda: D)
+    register(repo, "1")
+    uid = repo.find_user_id_by_discord("1")
+    algo = lambda pid, label, st: {"type": "algorithm", "source": "boj", "id": pid, "title": f"옛 {pid}", "level": 14,  # noqa: E731
+                                   "label": label, "verifier": "solvedac", "status": st}
+    items = [algo(1, "쉬움", "done"), algo(2, "적당", "todo"), algo(3, "도전", "todo"),
+             {"type": "sql", "source": "programmers", "id": 9, "title": "SQL", "level": 1, "status": "done"},
+             {"type": "interview", "track": "cs_basic", "id": 71, "title": "GC", "status": "todo"}]
+    repo.save_mission(uid, D, items, ["메모"])
+    repo.set_mission_message(uid, D, "MSG")
+
+    class Client:
+        n = 100
+
+        def random_problem(self, q):
+            Client.n += 1
+            return {"id": Client.n, "title": f"새 {Client.n}", "level": 10}
+    edits = []
+    out = sched.reroll(repo, Client(), HOOK_A, edit=lambda url, mid, msg: edits.append((mid, msg)))
+    m = repo.get_mission(uid, D)
+    assert out["changed"] == 2 and out["redrawn"] == 1 and out["failed"] == []
+    assert [it["id"] for it in m["items"]] == [1, 102, 103, 9, 71] and m["items"][1]["title"] == "새 102"
+    assert [it["status"] for it in m["items"]] == ["done", "todo", "todo", "done", "todo"]
+    assert m["messageId"] == "MSG" and m["notes"] == ["메모"] and m["items"][3] == {**items[3]}
+    assert len(edits) == 1 and edits[0][0] == "MSG" and "새 103" in edits[0][1]["content"]
+    assert edits[0][1]["components"][-1]["components"][0]["custom_id"] == "st:1:20261221"  # 공부하러 가기 버튼
+
+    class Empty:
+        def random_problem(self, q):
+            return None
+    assert sched.reroll(repo, Empty(), HOOK_A, edit=lambda *a: None)["changed"] == 0  # 못 찾으면 원래 문제 유지
+    assert [it["id"] for it in repo.get_mission(uid, D)["items"]] == [1, 102, 103, 9, 71]
