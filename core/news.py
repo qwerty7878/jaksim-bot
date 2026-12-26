@@ -29,7 +29,7 @@ def collect(now: dt.datetime, get=feed.fetch) -> list[dict]:
                 if x["published"] and now - x["published"] < FRESH:
                     by_source.setdefault(source, []).append(x)
         except Exception as e:
-            print({"level": "warn", "news": source, "error": type(e).__name__})
+            print({"level": "warn", "news": source, "error": feed.error_label(e)})
     out, seen = [], set()
     queues = [sorted(v, key=lambda x: x["published"], reverse=True) for v in by_source.values()]
     for i in range(max(map(len, queues), default=0)):

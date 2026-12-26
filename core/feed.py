@@ -8,6 +8,8 @@ import datetime as dt
 import hashlib
 import html
 import re
+import time
+import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
 
@@ -21,6 +23,7 @@ FEEDS = {
 }
 MAX_POSTS_PER_DAY = 3
 FRESH_DAYS = 3
+RETRY_WAIT = 2  # 초
 UA = "Mozilla/5.0 (compatible; jaksim-bot/0.3; +https://github.com/qwerty7878/jaksim-bot)"
 SPEC = {"summary": "array", "question": "string"}
 ATOM = "{http://www.w3.org/2005/Atom}"
@@ -67,8 +70,25 @@ def parse(xml: bytes, source: str) -> list[dict]:
 
 def fetch(url: str) -> bytes:
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/rss+xml, application/xml"})
+    try:
+        with urllib.request.urlopen(req, timeout=8) as res:
+            return res.read()
+    except urllib.error.HTTPError as e:
+        if e.code != 429 and e.code < 500:  # 403 같은 거절은 다시 두드리지 않는다
+            raise
+    time.sleep(RETRY_WAIT)  # 일시 오류만 한 번 더
     with urllib.request.urlopen(req, timeout=8) as res:
         return res.read()
+
+
+def error_label(e: Exception) -> str:
+    """로그용: 'HTTPError 403' 처럼 원인을 알 수 있게 (주소는 남기지 않는다)"""
+    return f"{type(e).__name__} {e.code}" if isinstance(e, urllib.error.HTTPError) else type(e).__name__
+
+
+def is_korean(item: dict) -> bool:
+    """제목과 소개에 한글이 하나라도 있으면 한국어 글. 당근처럼 같은 글의 영어판을 따로 내는 곳이 있어 영어판을 뺀다"""
+    return bool(re.search(r"[가-힣]", item["title"] + item["excerpt"]))
 
 
 def collect(family: str, now: dt.datetime, get=fetch) -> list[dict]:
@@ -78,8 +98,8 @@ def collect(family: str, now: dt.datetime, get=fetch) -> list[dict]:
         try:
             items += parse(get(url), source)
         except Exception as e:
-            print({"level": "warn", "feed": source, "error": type(e).__name__})
-    fresh = [x for x in items if x["published"] and (now - x["published"]).days < FRESH_DAYS]
+            print({"level": "warn", "feed": source, "error": error_label(e)})
+    fresh = [x for x in items if x["published"] and (now - x["published"]).days < FRESH_DAYS and is_korean(x)]
     return sorted(fresh, key=lambda x: x["published"], reverse=True)
 
 

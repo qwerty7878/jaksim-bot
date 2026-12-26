@@ -148,7 +148,7 @@ docs/                      실험 보고서
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install pynacl pytest boto3 "moto[dynamodb]"
-python -m pytest -q        # 289개 (2026-12-26 기준. LangChain이 없으면 1개는 건너뜀)
+python -m pytest -q        # 291개 (2026-12-26 기준. LangChain이 없으면 1개는 건너뜀)
 ```
 
 해설 검색 실험까지 돌리려면 별도 환경을 쓴다.

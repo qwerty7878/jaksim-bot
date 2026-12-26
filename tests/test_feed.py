@@ -111,3 +111,36 @@ def test_job_pick_in_hub_starts_welcome_and_deferred_job_edits_onboarding(monkey
     payload["data"] = {"custom_id": "feed:scrap:abc"}
     body = json.loads(H.handler(td._event(payload), td._Ctx())["body"])
     assert body["type"] == 5 and jobs[-1]["name"] == "feed_scrap" and jobs[-1]["item"] == "abc"
+
+
+def test_english_edition_is_skipped(monkeypatch):
+    monkeypatch.setattr(feed, "FEEDS", {"dev": [("당근", "u")]})
+    row = lambda t, d: f"<item><title>{t}</title><link>https://b.example/{len(t)}</link><pubDate>Sun, 20 Dec 2026 01:00:00 GMT</pubDate><description>{d}</description></item>"  # noqa: E731
+    xml = ("<rss><channel>" + row("How We Monitor Spark", "At Karrot we run") + row("Spark 관측하기", "당근에서는")
+           + row("Kafka Deep Dive", "카프카를 깊게 봅니다") + "</channel></rss>").encode()
+    assert {x["title"] for x in feed.collect("dev", NOW, lambda u: xml)} == {"Spark 관측하기", "Kafka Deep Dive"}
+
+
+def test_fetch_retries_only_temporary_errors(monkeypatch, capsys):
+    import io
+    import urllib.error
+    import pytest
+    calls, codes = [], []
+
+    def urlopen(req, timeout):
+        calls.append(1)
+        if codes:
+            raise urllib.error.HTTPError(req.full_url, codes.pop(0), "x", {}, None)
+        return io.BytesIO(RSS)
+    monkeypatch.setattr(feed.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(feed, "RETRY_WAIT", 0)
+    codes[:] = [503]
+    assert feed.fetch("https://b.example/f") == RSS and len(calls) == 2
+    calls.clear()
+    codes[:] = [403]
+    with pytest.raises(urllib.error.HTTPError):
+        feed.fetch("https://b.example/f")
+    assert len(calls) == 1  # 거절은 다시 두드리지 않는다
+    codes[:] = [403]
+    monkeypatch.setattr(feed, "FEEDS", {"dev": [("A", "https://b.example/f")]})
+    assert feed.collect("dev", NOW) == [] and "HTTPError 403" in capsys.readouterr().out
