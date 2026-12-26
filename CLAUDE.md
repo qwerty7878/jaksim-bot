@@ -17,6 +17,7 @@
   - 공부하러 가기 `study.py`: CS 질문이 있는 미션 메시지의 버튼(`st:<주인 디스코드 ID>:<YYYYMMDD>`, 본인만). CS 기본은 `data/study_links.json`(`python3 -m eval.rag.study_links` 로 만듦, 링크만)의 글, CS 심화는 노션 페이지, 둘 다 구글 검색 링크. AI 호출·DB 색인 조회 없음
   - 해설 보기 `explain.py`: 통과 못 한 CS 기본 질문의 채점 결과에 핵심 선택 메뉴(`ex:<주인 디스코드 ID>:<질문 id>`)를 붙이고, DynamoDB 색인(`EXPLAIN#<버전>#<질문 id>`, `scripts/load_explain_index.py` 로만 넣음)의 근거로 해설한다. 근거가 부족하거나 인용이 본문에 없으면 만들지 않고, 출처 링크와 MIT 고지를 항상 붙인다. 하루 5회(`explainCalls`, 채점과 별도), 실패하면 환불
   - 기술블로그 피드 `feed.py`: 매일 07:40(`aws_scheduler_schedule.feed`, `{"job":"feed"}`) 개발 라운지 포럼에 토스·우아한형제들·카카오·당근 RSS의 최근 3일 새 글을 허브마다 하루 최대 3개, AI 세 줄 요약 + 면접 질문과 함께 올린다(원문은 옮기지 않음). 글 정보는 `FEED#<id>` 에 저장하고, [내 스크랩에 담기] 버튼(`feed:scrap:<id>`)은 내 노션 기사 스크랩 DB에 제목·링크 페이지를 만든다
+  - 기사 `news.py`: 같은 `feed` 작업에서 📰-취업정보에 하루 글 하나로 기사 3개를 올린다(전자신문·ZDNet Korea·블로터 RSS, AI가 제목만 보고 고름). 언론사 저작권 때문에 본문·요약은 싣지 않고 제목·링크·생각거리 질문만 쓴다. 하루 한 번은 `news#<서버>#<날짜>` 로 막는다
   - 받는 곳 우선순위 (`tenancy.webhook_for`·`personal_target`): 스터디 채널 웹훅 > DM으로 받기(`solo`, `dm:<디스코드 사용자 ID>`, 봇 토큰으로 DM 채널을 열어 보냄) > 🗂️ 내 미션방(비공개 스레드, `myRoomUrl`) > 기본 웹훅
 - `channels/discord.py` 디스코드 메시지 형식과 전송 (채널 웹훅)
 - `channels/discord_bot.py` 봇 토큰 REST (채널·포럼·웹훅 생성). 토큰은 SSM `/daily-study-bot/discord-bot-token`

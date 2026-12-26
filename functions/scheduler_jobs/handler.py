@@ -383,9 +383,18 @@ def handler(event, context):
         return weekly(Repo())
     if job == "feed":
         from channels.discord_bot import BotClient
-        from core import feed, review
+        from core import feed, news, review
         from core.repo import Repo
-        return feed.run(Repo(), BotClient(), review.ask_ai)
+        repo, bot = Repo(), BotClient()
+
+        def ask(prompt, spec):  # 최대 4번 부르므로 한 번에 24초까지만 (Lambda 제한 120초)
+            return review.ask_ai(prompt, spec=spec, deadline=24)
+        try:  # 기사와 기술 블로그는 서로 실패해도 영향을 주지 않는다
+            posted = news.run(repo, bot, ask)
+        except Exception as e:
+            print(json.dumps({"level": "error", "news": repr(e)}))
+            posted = 0
+        return {**feed.run(repo, bot, ask), "news": posted}
     if job in ("evening", "judge"):
         from core.repo import Repo
         url = os.environ["DISCORD_WEBHOOK_URL"]

@@ -69,7 +69,7 @@ AI가 응답하지 않거나 인용을 확인하지 못하면 횟수를 돌려�
 ### 스케줄 (Asia/Seoul, EventBridge Scheduler)
 | 시각 | 작업 |
 |---|---|
-| 07:40 | 기술블로그 새 글을 요약해 개발 라운지에 게시 |
+| 07:40 | 기술블로그 새 글을 요약해 개발 라운지에 게시, IT·산업 기사 3개의 제목과 링크를 📰-취업정보에 게시 |
 | 08:00 | 아침 미션 생성·전송 |
 | 22:00 | 미션이 남은 사람에게만 리마인드 (solved.ac·노션 다시 확인 후) |
 | 00:05 | 어제 미션 판정, 연속 기록 갱신, 결과 요약 |
@@ -148,7 +148,7 @@ docs/                      실험 보고서
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install pynacl pytest boto3 "moto[dynamodb]"
-python -m pytest -q        # 284개 (2026-12-26 기준. LangChain이 없으면 1개는 건너뜀)
+python -m pytest -q        # 289개 (2026-12-26 기준. LangChain이 없으면 1개는 건너뜀)
 ```
 
 해설 검색 실험까지 돌리려면 별도 환경을 쓴다.
