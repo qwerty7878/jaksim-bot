@@ -22,7 +22,7 @@ COMMANDS = [
     {"name": "확인", "description": "지금 바로 solved.ac·노션을 다시 확인해서 오늘 미션을 체크해요", "type": 1},
     {
         "name": "인증",
-        "description": "기상·스크랩·스터디모임 인증 (AI가 확인한 뒤 인증 포럼에 올라가요)",
+        "description": "기상·스크랩·스터디모임 인증 (AI가 확인하면 미션에 체크돼요)",
         "type": 1,
         "options": [
             {"name": "종류", "description": "무엇을 인증할까요?", "type": STRING, "required": True,
@@ -60,7 +60,7 @@ COMMANDS = [
     },
     {
         "name": "허브설정",
-        "description": "(관리자) 이 서버에 시작 채널·스터디 모집·인증 포럼을 자동으로 만들어요",
+        "description": "(관리자) 이 서버에 시작 채널·스터디 모집·랭킹 채널을 자동으로 만들어요",
         "type": 1,
         "default_member_permissions": "32",
     },

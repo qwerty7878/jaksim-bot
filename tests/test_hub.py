@@ -28,7 +28,7 @@ def test_setup_creates_layered_layout_and_is_idempotent():
     names = [c[1]["name"] for c in bot.of("create_channel")]
     assert names == ["📌 안내", "📢-공지", "📜-규칙", "🚀-시작하기", "💬 커뮤니티", "💬-자유수다", "🙋-질문답변",
                      "📰-취업정보", "🎉-합격후기", "🏆-랭킹", "🧭 직군 라운지", "💻-개발-라운지", "📚 스터디",
-                     "📋-스터디-모집", "✅-인증", "🗂️ 내 공간", "🗂️-내-미션"]
+                     "📋-스터디-모집", "🗂️ 내 공간", "🗂️-내-미션"]
     assert [r[1]["name"] for r in bot.of("create_role")][0] == "작심러" and len(bot.of("create_role")) == 6
     by = {c[1]["name"]: c[1] for c in bot.of("create_channel")}
     member, dev = cfg["roles"]["member"], cfg["roles"]["family:dev"]
@@ -44,13 +44,13 @@ def test_setup_creates_layered_layout_and_is_idempotent():
     assert int(rule("🗂️-내-미션", member)["deny"]) & SEND_MESSAGES
     forum = by["📋-스터디-모집"]
     assert len(forum["available_tags"]) <= 20  # 디스코드 포럼 태그 한도
-    assert all(cfg["recruitTags"].values()) and all(cfg["verifyTags"].values())
+    assert all(cfg["recruitTags"].values())
     assert cfg["lounges"]["dev"] and cfg["loungeTags"]["dev"]["기술블로그"] and cfg["myWebhook"]
     hub_msg = [c for c in bot.of("send") if c[1] == cfg["startChannelId"]][0][2]
     assert [b["custom_id"] for b in hub_msg["components"][0]["components"]] == \
         ["hub:start", "hub:find", "hub:create", "hub:verify"]
     _, again = hub.setup_hub(bot, repo, G, BOT_ID)
-    assert again == [] and len(bot.of("create_channel")) == 17
+    assert again == [] and len(bot.of("create_channel")) == 16
 
 
 def test_old_layout_is_upgraded_in_place():

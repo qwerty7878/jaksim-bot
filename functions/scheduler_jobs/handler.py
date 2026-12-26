@@ -228,7 +228,7 @@ def evening(repo, webhook_url: str, now: dt.datetime | None = None, send=discord
 
 
 def judge(repo, webhook_url: str, day: dt.date | None = None, send=discord.post, notion="auto",
-          solved="auto") -> dict:
+          solved="auto", bot="auto") -> dict:
     day = day or (today_kst() - dt.timedelta(days=1))  # 00:05에 돌면 '어제'를 판정
     notion = get_notion() if notion == "auto" else notion
     solved = get_solvedac() if solved == "auto" else solved
@@ -258,8 +258,46 @@ def judge(repo, webhook_url: str, day: dt.date | None = None, send=discord.post,
         judged += len(rows)
         success += sum(1 for r in rows if r["result"] == "success")
     result = {"job": "judge", "date": day.isoformat(), "judged": judged, "success": success}
+    update_boards(repo, day, bot)
     print(json.dumps(result))
     return result
+
+
+def update_boards(repo, day: dt.date, bot="auto") -> int:
+    """허브마다 🏆-랭킹 채널의 이번 주 현황표를 고친다 (그 주 첫 판정이면 새로 올림). 실패해도 판정 결과는 그대로 둔다"""
+    updated = 0
+    try:
+        from channels import hub
+        from channels.discord_bot import BotClient, DiscordError
+        from core.board import board_view, week_start
+        cfgs = [c for c in getattr(repo, "list_guild_configs", lambda: [])() if c.get("rankingChannelId")]
+        if not cfgs:
+            return 0
+        bot = BotClient() if bot == "auto" else bot
+        profiles, week = repo.list_profiles(), week_start(day)
+    except Exception as e:
+        print(json.dumps({"level": "warn", "board": repr(e)}))
+        return 0
+    for cfg in cfgs:
+        try:
+            gid, channel = cfg["guildId"], cfg["rankingChannelId"]
+            msg = hub.board_message(board_view(repo, [p for p in profiles if p.get("homeGuildId") == gid], day))
+            if not msg:
+                continue
+            old = repo.get_board_message(gid, week)
+            if old:
+                try:
+                    bot.edit_message(channel, old, msg)
+                except DiscordError as e:
+                    if e.status != 404:
+                        raise
+                    old = None  # 누가 지웠으면 새로 올린다
+            if not old:
+                repo.save_board_message(gid, week, bot.send(channel, msg)["id"])
+            updated += 1
+        except Exception as e:
+            print(json.dumps({"level": "warn", "board": repr(e)}))
+    return updated
 
 
 INACTIVE_DAYS = 7

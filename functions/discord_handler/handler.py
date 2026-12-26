@@ -175,7 +175,7 @@ GUIDES = {
     "hub:verify": ("✅ **오늘 인증**\n`/인증 종류:기상 사진:<시계·잠금화면>` · `/인증 종류:운동 사진:<운동 기록>`\n"
                    "`/인증 종류:스크랩 링크:<기사 주소> 내용:<3줄 이상 요약>`\n"
                    "`/인증 종류:1일1지원 사진:<지원 완료 화면>` (지메일 연결 시 자동) · `/인증 종류:자격증 사진:<공부 흔적>`\n"
-                   "-# AI가 확인한 인증만 ✅-인증 포럼에 올라가요. 1일1지원은 지메일을 연결하면 지원 완료 메일로 자동 인증돼요."),
+                   "-# AI가 확인하면 미션에 체크돼요. 1일1지원은 지메일을 연결하면 지원 완료 메일로 자동 인증돼요."),
 }
 
 
@@ -435,8 +435,8 @@ def mark_proof_done(repo, uid: str, day, kind: str, now_iso: str) -> bool:
     return False
 
 
-def run_proof(job: dict, repo=None, bot=None, vision=None, ask=None, download=None, now=None) -> str:
-    """/인증: AI 확인 -> 기록·점수 -> 인증 포럼에 올리기 -> (스크랩) 미션 체크"""
+def run_proof(job: dict, repo=None, vision=None, ask=None, download=None, now=None) -> str:
+    """/인증: AI 확인 -> 기록·점수 -> 미션 체크 (서버에 글은 올리지 않고 주간 현황표에만 모인다)"""
     import datetime as dt
     from core import proof, review
     from core.levels import POINTS, level_text
@@ -465,7 +465,6 @@ def run_proof(job: dict, repo=None, bot=None, vision=None, ask=None, download=No
     if not repo.consume_ai_quota(uid, day, ai_limit(profile)):
         return "오늘 쓸 수 있는 AI 확인 횟수를 다 썼어요. 내일 다시 인증해 주세요."
 
-    file, text = None, ""
     from core.settings import effective
     try:
         if kind in proof.PHOTO_KINDS:
@@ -474,16 +473,10 @@ def run_proof(job: dict, repo=None, bot=None, vision=None, ask=None, download=No
             result = (vision or vision_mod.ask_vision)(proof.PROMPTS[kind](), image, mime, proof.PHOTO_SPEC)
             ok, reason = proof.judge_wake(result, now, effective(profile)["wakeTime"]) if kind == "wake" \
                 else proof.judge_photo(result)
-            k = proof.KINDS[kind]
-            # 지원 인증은 회사 이름이 보일 수 있어 사진을 포럼에 올리지 않는다
-            file = None if kind == "apply" else (f"proof.{(mime.split('/')[-1] or 'jpg')}", image, mime)
-            text = f"⏰ **{reason}** (AI 확인)" if kind == "wake" else f"{k['emoji']} **{k['label']}** 인증 · {reason}"
         else:
             title = proof.fetch_title(url)
             result = (ask or review.ask_ai)(proof.scrap_prompt(url, title, summary), spec=proof.SCRAP_SPEC)
             ok, reason = proof.judge_scrap(result)
-            head = f"[{title}](<{url}>)" if title else f"<{url}>"
-            text = f"📰 {head} · {result.get('industry') or '기타'}\n> " + summary[:300].replace("\n", "\n> ")
     except (review.ReviewError, OSError) as e:  # AI 실패·사진 내려받기 실패
         print(json.dumps({"level": "error", "proof": getattr(e, "code", type(e).__name__)}))
         repo.refund_ai_quota(uid, day)  # 확인을 못 했으니 하루 횟수를 돌려준다
@@ -492,20 +485,11 @@ def run_proof(job: dict, repo=None, bot=None, vision=None, ask=None, download=No
         return f"❌ 인증되지 않았어요: {reason}"
 
     if not repo.record_verify(uid, day, kind, {"reason": reason[:200]}):
-        return "✅ 확인됐어요. 다만 오늘 같은 종류의 인증은 이미 올라가 있어요."
+        return "✅ 확인됐어요. 다만 오늘 같은 종류의 인증은 이미 기록돼 있어요."
     points = repo.add_points(uid, POINTS["verify"])
-    post_id = None
-    cfg = repo.get_guild_config(job.get("guild_id"))
-    if cfg:
-        from channels.hub import post_verify
-        try:
-            post_id = post_verify(bot or _bot(), cfg, kind, job["discord_id"], text, file)
-        except Exception as e:  # 포럼에 못 올려도 인증 기록은 남는다
-            print(json.dumps({"level": "warn", "verify_post": repr(e)}))
     if mark_proof_done(repo, uid, day, kind, now.isoformat()):
         _rerender_mission(job["discord_id"])
-    where = f" → <#{post_id}>" if post_id else ""
-    return f"✅ **{proof.KINDS[kind]['label']} 인증 완료**{where}\n-# +{POINTS['verify']}점 · {level_text(points)}"
+    return f"✅ **{proof.KINDS[kind]['label']} 인증 완료**\n-# +{POINTS['verify']}점 · {level_text(points)}"
 
 
 def _run_deferred(job: dict) -> dict:
@@ -763,8 +747,8 @@ def run_mail_job(job: dict, repo=None, notion=None, ask=None, rerender=None, sle
     return {"ok": True, "actions": actions}
 
 
-def _auto_apply_proof(repo, profile: dict, day, bot=None) -> None:
-    """지원 완료 메일 = 1일1지원 인증 (스크린샷 필요 없음). 하루 한 번, 회사 이름은 올리지 않는다"""
+def _auto_apply_proof(repo, profile: dict, day) -> None:
+    """지원 완료 메일 = 1일1지원 인증 (스크린샷 필요 없음). 하루 한 번"""
     from core.levels import POINTS
     import datetime as _dt
     uid = profile["userId"]
@@ -773,13 +757,6 @@ def _auto_apply_proof(repo, profile: dict, day, bot=None) -> None:
     if not repo.record_verify(uid, day, "apply", {"source": "mail"}):
         return
     repo.add_points(uid, POINTS["apply"])
-    cfg = repo.get_guild_config(profile.get("homeGuildId"))
-    if cfg and profile.get("discordId"):
-        from channels.hub import post_verify
-        try:
-            post_verify(bot or _bot(), cfg, "apply", profile["discordId"], "📮 **1일1지원** · 지원 완료 메일로 확인됐어요 (회사명 비공개)")
-        except Exception as e:
-            print(json.dumps({"level": "warn", "apply_post": repr(e)}))
 
 
 def run_code_review(job: dict, send_post=None, fetch=None, ask=None, repo=None) -> dict:

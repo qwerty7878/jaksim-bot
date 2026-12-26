@@ -14,7 +14,6 @@ from channels.discord_bot import (ADD_REACTIONS, BOT_ALLOW, CATEGORY, CREATE_PRI
                                   FORUM, MEMBER_ALLOW, READ_HISTORY, SEND_IN_THREADS, SEND_MESSAGES, TEXT,
                                   VIEW_CHANNEL, private_overwrites)
 from core.jobs import FAMILIES, JOBS, KINDS, job_label
-from core.proof import KINDS as PROOF_KINDS
 
 STATUS = {"recruiting": ("모집중", "🟢"), "active": ("진행중", "🔵"), "ended": ("종료", "⚫")}
 NO_MENTIONS = {"parse": []}
@@ -26,7 +25,7 @@ def hub_message() -> dict:
                     "1. **시작하기**: 직무를 고르면 커뮤니티·직군 라운지가 열리고, 나만 보는 🗂️ 내 미션방이 생겨요\n"
                     "2. **스터디 찾기·개설**: 같은 직무끼리 모여요. 인원이 차면 비공개 채널이 자동으로 생겨요\n"
                     "3. **매일**: 아침 8시 미션 → 풀면 자동 체크 → 자정 결과\n"
-                    "-# 인증은 `/인증`으로 올리면 AI가 확인한 뒤 ✅-인증 포럼에 올라가요. 1일1지원은 지원 완료 메일로 자동 인증돼요."),
+                    "-# 인증은 `/인증`으로 올리면 AI가 확인해요. 결과는 🏆-랭킹의 주간 현황표에 모여요. 1일1지원은 지원 완료 메일로 자동 인증돼요."),
         "components": [{"type": 1, "components": [
             {"type": 2, "style": 1, "custom_id": "hub:start", "label": "시작하기", "emoji": {"name": "🚀"}},
             {"type": 2, "style": 3, "custom_id": "hub:find", "label": "스터디 찾기", "emoji": {"name": "🔍"}},
@@ -45,10 +44,6 @@ def recruit_tags() -> list[dict]:
     return ([_tag(f["label"], f["emoji"]) for f in FAMILIES.values()] +
             [_tag(k["label"], k["emoji"]) for k in KINDS.values()] +
             [_tag(label, emoji) for label, emoji in STATUS.values()])
-
-
-def verify_tags() -> list[dict]:
-    return [_tag(k["label"], k["emoji"]) for k in PROOF_KINDS.values()]
 
 
 def _tag_ids(channel: dict) -> dict:
@@ -104,7 +99,7 @@ def rules_message() -> dict:
                         "2. **개인정보와 회사명**: 스터디 채널·인증에는 지원한 회사 이름을 쓰지 않아요. "
                         "지원 현황은 각자 🗂️ 내 미션방에서만 보여요.\n"
                         "3. **광고·도배 금지**: 강의·유료 서비스 홍보, 같은 글 반복은 삭제해요.\n"
-                        "4. **인증은 정직하게**: 봇이 확인한 인증만 ✅-인증에 올라가요. 남의 사진을 쓰면 퇴장이에요.\n"
+                        "4. **인증은 정직하게**: 봇이 확인한 것만 완료로 세요. 남의 사진을 쓰면 퇴장이에요.\n"
                         "5. **스터디는 꾸준히**: 7일 동안 아무도 활동하지 않으면 경고 후 정리돼요.\n\n"
                         "**입장 방법**: 🚀-시작하기에서 **직무를 고르면** 커뮤니티·스터디·직군 라운지가 열리고, "
                         "나만 보는 🗂️ 내 미션방이 생겨요."),
@@ -206,16 +201,11 @@ def setup_hub(bot, repo, guild_id: str, bot_id: str) -> tuple[dict, list[str]]:
     make("categoryId", "📚 스터디", CATEGORY, overwrites=ow.members_comment())
     recruit = make("recruitForumId", "📋-스터디-모집", FORUM, cfg["categoryId"], ow.members_comment(),
                    topic="스터디 개설은 🚀-시작하기의 버튼으로 (댓글로 질문 가능)", tags=recruit_tags())
-    verify = make("verifyForumId", "✅-인증", FORUM, cfg["categoryId"], ow.members_comment(),
-                  topic="봇이 확인한 인증만 올라와요 (/인증)", tags=verify_tags())
     if recruit:
         rt = _tag_ids(recruit)
         cfg["recruitTags"] = {**{f"family:{k}": rt.get(v["label"]) for k, v in FAMILIES.items()},
                               **{f"kind:{k}": rt.get(v["label"]) for k, v in KINDS.items()},
                               **{f"status:{k}": rt.get(v[0]) for k, v in STATUS.items()}}
-    if verify:
-        vt = _tag_ids(verify)
-        cfg["verifyTags"] = {k: vt.get(v["label"]) for k, v in PROOF_KINDS.items()}
     cfg.setdefault("familyCategories", {})
 
     # 🗂️ 내 공간 (본인 + 봇)
@@ -266,6 +256,34 @@ def welcome_member(bot, repo, cfg: dict, guild_id: str, discord_id: str, display
                                   "-# 개수·습관·받는 곳은 `/설정`에서 바꿀 수 있어요.",
                        "allowed_mentions": {"users": [discord_id]}})
     return {"ok": True, "room": t["id"], "new_room": True}
+
+
+BOARD_MARKS = {"done": "✅", "part": "🔺", "none": "❌", "off": "➖", "wait": "⬜"}
+
+
+def board_message(view: dict) -> dict | None:
+    """주간 현황표. 이름은 멘션으로 보이지만 알림은 가지 않는다. 2000자를 넘으면 세부 개수부터 줄인다"""
+    if not view["rows"]:
+        return None
+    s, e, j = view["start"], view["end"], view["judged"]
+    head = [f"## 📋 주간 현황표 · {s.month}/{s.day} ~ {e.month}/{e.day}",
+            f"-# 왼쪽부터 월·화·수·목·금·토·일 · {'이번 주 최종 결과' if j == e else f'{j.month}/{j.day}까지 반영'}"]
+    foot = "-# ✅ 전부 완료 · 🔺 일부 · ❌ 하나도 안 함 · ➖ 미션 없음 · ⬜ 아직\n-# 매일 자정에 이 표가 바뀌어요"
+    people = []
+    for r in view["rows"]:
+        line = ("".join(BOARD_MARKS[m] for m in r["marks"]) + f" <@{r['discordId']}> · **{r['days']}일** 성공 · "
+                f"완료 {r['done']}/{r['total']} ({r['done'] * 100 // r['total']}%)")
+        people.append((line, "-# " + " · ".join(f"{k} {n}" for k, n in r["kinds"])))
+    for detail in (True, False):
+        text = "\n".join(head + [x for p in people for x in (p if detail else p[:1])] + [foot])
+        if len(text) <= 2000:
+            break
+    else:
+        lines = [p[0] for p in people]
+        while len(text) > 2000:
+            lines.pop()
+            text = "\n".join(head + lines + [f"…외 {len(people) - len(lines)}명", foot])
+    return {"content": text, "allowed_mentions": NO_MENTIONS}
 
 
 def ranking_message(profiles: list[dict], week_label: str) -> dict | None:
@@ -419,15 +437,3 @@ def create_modal(job: str, kind: str) -> dict:
         field("mode", "진행 방식", required=False, max_length=40, placeholder="예: 온라인(디코) 주 2회"),
         field("intro", "소개 · 규칙", style=2, required=False, max_length=800, placeholder="목표, 진행 방식, 벌금 규칙 등"),
     ]}}
-
-
-def post_verify(bot, cfg: dict, kind: str, discord_id: str, text: str, file=None) -> str | None:
-    """인증 포럼에 글을 올리고 스레드 ID를 돌려준다. 허브가 아니면 None"""
-    if not cfg or not cfg.get("verifyForumId"):
-        return None
-    k = PROOF_KINDS[kind]
-    today = dt.datetime.now(dt.timezone(dt.timedelta(hours=9))).strftime("%m/%d")
-    post = bot.start_forum_post(cfg["verifyForumId"], f"{k['emoji']} {k['label']} · {today}",
-                                {"content": f"<@{discord_id}> {text}", "allowed_mentions": NO_MENTIONS},
-                                [t for t in [cfg.get("verifyTags", {}).get(kind)] if t], file=file)
-    return post.get("id")

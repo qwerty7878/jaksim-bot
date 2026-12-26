@@ -478,6 +478,14 @@ class Repo:
         self.table.put_item(Item={**cfg, "PK": f"GUILD#{guild_id}", "SK": "CONFIG", "guildId": guild_id,
                                   "updatedAt": _now()})
 
+    # ── 주간 현황표 메시지 (주마다 하나, 매일 같은 메시지를 고친다) ──
+    def get_board_message(self, guild_id: str, week: dt.date) -> str | None:
+        item = self.table.get_item(Key={"PK": f"GUILD#{guild_id}", "SK": f"BOARD#{week.isoformat()}"}).get("Item")
+        return (item or {}).get("messageId")
+
+    def save_board_message(self, guild_id: str, week: dt.date, message_id: str) -> None:
+        self.table.put_item(Item={"PK": f"GUILD#{guild_id}", "SK": f"BOARD#{week.isoformat()}", "messageId": message_id})
+
     def create_hub_study(self, guild_id: str, owner_id: str, fields: dict) -> dict:
         """모집 중인 스터디를 만든다. fields: name, job, family, kind, capacity, period, mode, intro"""
         sid = str(uuid.uuid4())
