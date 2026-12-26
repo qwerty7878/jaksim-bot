@@ -683,7 +683,8 @@ def run_mail_job(job: dict, repo=None, notion=None, ask=None, rerender=None, sle
                 mail_date = m.get("date") or day.isoformat()
                 action = applications.apply_mail_event(notion, db, apps, event, mail_date, with_applied)
                 action["kind"] = event["kind"]
-                action["mailDay"] = applications._date(mail_date)
+                mail_day = applications._date(mail_date)
+                action["mailDay"] = mail_day.isoformat() if mail_day else None  # Lambda 응답이 되므로 JSON으로 바꿀 수 있는 값만
                 actions.append(action)
         except (review.ReviewError, NotionError) as e:
             repo.release(key)  # 다음 전송 때 다시 시도
@@ -695,7 +696,7 @@ def run_mail_job(job: dict, repo=None, notion=None, ask=None, rerender=None, sle
                     break
     changed = [a for a in actions if a["action"] != "unchanged"]
     # 오늘 받은 지원 완료 메일만 오늘 1일1지원으로 센다 (백필로 들어온 지난 메일은 기록만)
-    if any(a.get("kind") == "applied" and a["action"] != "unchanged" and a.get("mailDay") == day for a in actions):
+    if any(a.get("kind") == "applied" and a["action"] != "unchanged" and a.get("mailDay") == day.isoformat() for a in actions):
         _auto_apply_proof(repo, profile, day)
     if changed:
         applications.sync_today(repo, notion, profile, day, dt.datetime.now(KST).isoformat())

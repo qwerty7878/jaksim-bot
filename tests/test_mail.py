@@ -151,6 +151,7 @@ def test_mail_job_dedups_and_respects_quota():
 
     job = {"user_id": "u1", "messages": [{"id": "m1", "subject": "지원 완료", "body": "", "date": "2026-12-21"}]}
     out = tg.handler_module.run_mail_job(job, repo=repo, notion=n, ask=ask, rerender=rerendered.append)
+    json.dumps(out)  # Lambda가 응답을 JSON으로 바꾸므로 날짜 객체가 섞이면 처리 뒤에 오류가 난다
     assert out["actions"][0]["action"] == "created" and rerendered == ["42"]
     tg.handler_module.run_mail_job(job, repo=repo, notion=n, ask=ask, rerender=rerendered.append)
     assert len(calls) == 1  # 같은 메일은 한 번만 AI에 보낸다
