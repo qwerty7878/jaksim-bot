@@ -1,0 +1,1115 @@
+{
+ "_comment": "eval/rag/study_links.py 가 만든다. MIT 라이선스 저장소의 글 링크 (본문 없음)",
+ "links": {
+  "1": [
+   {
+    "name": "Interview List",
+    "heading": "배열과 연결리스트 차이는?",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Interview/Interview%20List.md"
+   },
+   {
+    "name": "Array vs ArrayList vs LinkedList",
+    "heading": "",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Computer%20Science/Data%20Structure/Array%20vs%20ArrayList%20vs%20LinkedList.md"
+   },
+   {
+    "name": "Linked List",
+    "heading": "",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Computer%20Science/Data%20Structure/Linked%20List.md"
+   }
+  ],
+  "2": [
+   {
+    "name": "Array vs ArrayList vs LinkedList",
+    "heading": "",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Computer%20Science/Data%20Structure/Array%20vs%20ArrayList%20vs%20LinkedList.md"
+   }
+  ],
+  "3": [
+   {
+    "name": "Stack & Queue",
+    "heading": "enQueue",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Computer%20Science/Data%20Structure/Stack%20%26%20Queue.md"
+   },
+   {
+    "name": "DataStructure",
+    "heading": "Stack",
+    "url": "https://github.com/jbee37142/Interview_Question_for_Beginner/blob/26c959a31f279295931130833cb6d0a43592e26e/DataStructure/README.md"
+   }
+  ],
+  "4": [
+   {
+    "name": "Hash",
+    "heading": "해시(Hash)",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Computer%20Science/Data%20Structure/Hash.md"
+   },
+   {
+    "name": "Data Structure",
+    "heading": "충돌(collision) 해결방안",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Computer%20Science/Data%20Structure/README.md"
+   }
+  ],
+  "5": [
+   {
+    "name": "Heap",
+    "heading": "알아야할 것",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Computer%20Science/Data%20Structure/Heap.md"
+   },
+   {
+    "name": "HeapSort",
+    "heading": "힙 소트가 유용할 때",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Algorithm/HeapSort.md"
+   }
+  ],
+  "6": [
+   {
+    "name": "DataStructure",
+    "heading": "BST (Binary Search Tree)",
+    "url": "https://github.com/jbee37142/Interview_Question_for_Beginner/blob/26c959a31f279295931130833cb6d0a43592e26e/DataStructure/README.md"
+   },
+   {
+    "name": "Binary Search Tree",
+    "heading": "[자료구조] 이진탐색트리 (Binary Search Tree)",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Computer%20Science/Data%20Structure/Binary%20Search%20Tree.md"
+   },
+   {
+    "name": "B Tree & B+ Tree",
+    "heading": "",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Computer%20Science/Data%20Structure/B%20Tree%20%26%20B%2B%20Tree.md"
+   }
+  ],
+  "7": [
+   {
+    "name": "B Tree & B+ Tree",
+    "heading": "장점",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Computer%20Science/Data%20Structure/B%20Tree%20%26%20B%2B%20Tree.md"
+   },
+   {
+    "name": "[DB] Index",
+    "heading": "인덱스 관리 방식",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Computer%20Science/Database/%5BDB%5D%20Index.md"
+   }
+  ],
+  "8": [
+   {
+    "name": "Trie",
+    "heading": "트라이(Trie)",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Computer%20Science/Data%20Structure/Trie.md"
+   },
+   {
+    "name": "NHN 2019 OPEN TALK DAY",
+    "heading": "답변",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Seminar/NHN%202019%20OPEN%20TALK%20DAY.md"
+   }
+  ],
+  "9": [
+   {
+    "name": "DataStructure",
+    "heading": "그래프를 구현하는 두 방법",
+    "url": "https://github.com/jbee37142/Interview_Question_for_Beginner/blob/26c959a31f279295931130833cb6d0a43592e26e/DataStructure/README.md"
+   }
+  ],
+  "10": [
+   {
+    "name": "Algorithm",
+    "heading": "Time Complexity",
+    "url": "https://github.com/jbee37142/Interview_Question_for_Beginner/blob/26c959a31f279295931130833cb6d0a43592e26e/Algorithm/README.md"
+   }
+  ],
+  "11": [
+   {
+    "name": "QuickSort",
+    "heading": "",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Algorithm/QuickSort.md"
+   },
+   {
+    "name": "MergeSort",
+    "heading": "머지 소트(Merge Sort)",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Algorithm/MergeSort.md"
+   }
+  ],
+  "12": [
+   {
+    "name": "MergeSort",
+    "heading": "",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Algorithm/MergeSort.md"
+   },
+   {
+    "name": "QuickSort",
+    "heading": "",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Algorithm/QuickSort.md"
+   }
+  ],
+  "13": [
+   {
+    "name": "DFS & BFS",
+    "heading": "",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Algorithm/DFS%20%26%20BFS.md"
+   },
+   {
+    "name": "DataStructure",
+    "heading": "깊이 우선 탐색 (Depth First Search: DFS)",
+    "url": "https://github.com/jbee37142/Interview_Question_for_Beginner/blob/26c959a31f279295931130833cb6d0a43592e26e/DataStructure/README.md"
+   }
+  ],
+  "14": [
+   {
+    "name": "동적 계획법 (Dynamic Programming)",
+    "heading": "",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Algorithm/%EB%8F%99%EC%A0%81%20%EA%B3%84%ED%9A%8D%EB%B2%95%20%28Dynamic%20Programming%29.md"
+   },
+   {
+    "name": "Algorithm",
+    "heading": "접근하기",
+    "url": "https://github.com/jbee37142/Interview_Question_for_Beginner/blob/26c959a31f279295931130833cb6d0a43592e26e/Algorithm/README.md"
+   }
+  ],
+  "15": [
+   {
+    "name": "Binary Search",
+    "heading": "이분 탐색(Binary Search)",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Algorithm/Binary%20Search.md"
+   }
+  ],
+  "16": [],
+  "17": [
+   {
+    "name": "중앙처리장치(CPU) 작동 원리",
+    "heading": "CPU의 동작 과정",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Computer%20Science/Computer%20Architecture/%EC%A4%91%EC%95%99%EC%B2%98%EB%A6%AC%EC%9E%A5%EC%B9%98%28CPU%29%20%EC%9E%91%EB%8F%99%20%EC%9B%90%EB%A6%AC.md"
+   }
+  ],
+  "18": [
+   {
+    "name": "OS",
+    "heading": "캐시의 지역성 원리",
+    "url": "https://github.com/jbee37142/Interview_Question_for_Beginner/blob/26c959a31f279295931130833cb6d0a43592e26e/OS/README.md"
+   },
+   {
+    "name": "Memory",
+    "heading": "CPU와 기억 장치의 상호작용",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Computer%20Science/Operating%20System/Memory.md"
+   },
+   {
+    "name": "캐시 메모리(Cache Memory)",
+    "heading": "캐시 메모리 작동 원리",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Computer%20Science/Computer%20Architecture/%EC%BA%90%EC%8B%9C%20%EB%A9%94%EB%AA%A8%EB%A6%AC%28Cache%20Memory%29.md"
+   }
+  ],
+  "19": [
+   {
+    "name": "고정 소수점 & 부동 소수점",
+    "heading": "",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Computer%20Science/Computer%20Architecture/%EA%B3%A0%EC%A0%95%20%EC%86%8C%EC%88%98%EC%A0%90%20%26%20%EB%B6%80%EB%8F%99%20%EC%86%8C%EC%88%98%EC%A0%90.md"
+   }
+  ],
+  "20": [
+   {
+    "name": "캐시 메모리(Cache Memory)",
+    "heading": "",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Computer%20Science/Computer%20Architecture/%EC%BA%90%EC%8B%9C%20%EB%A9%94%EB%AA%A8%EB%A6%AC%28Cache%20Memory%29.md"
+   }
+  ],
+  "21": [
+   {
+    "name": "OS",
+    "heading": "스레드(Thread)",
+    "url": "https://github.com/jbee37142/Interview_Question_for_Beginner/blob/26c959a31f279295931130833cb6d0a43592e26e/OS/README.md"
+   },
+   {
+    "name": "Process vs Thread",
+    "heading": "프로세스 & 스레드",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Computer%20Science/Operating%20System/Process%20vs%20Thread.md"
+   }
+  ],
+  "22": [
+   {
+    "name": "OS",
+    "heading": "멀티스레드 vs 멀티프로세스",
+    "url": "https://github.com/jbee37142/Interview_Question_for_Beginner/blob/26c959a31f279295931130833cb6d0a43592e26e/OS/README.md"
+   },
+   {
+    "name": "Process vs Thread",
+    "heading": "멀티프로세스",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Computer%20Science/Operating%20System/Process%20vs%20Thread.md"
+   }
+  ],
+  "23": [
+   {
+    "name": "PCB & Context Switcing",
+    "heading": "Context Switching",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Computer%20Science/Operating%20System/PCB%20%26%20Context%20Switcing.md"
+   },
+   {
+    "name": "Process Management & PCB",
+    "heading": "Context Switching",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Computer%20Science/Operating%20System/Process%20Management%20%26%20PCB.md"
+   },
+   {
+    "name": "Process vs Thread",
+    "heading": "멀티프로세스",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Computer%20Science/Operating%20System/Process%20vs%20Thread.md"
+   }
+  ],
+  "24": [
+   {
+    "name": "OS",
+    "heading": "프로세스 제어 블록(Process Control Block, PCB)",
+    "url": "https://github.com/jbee37142/Interview_Question_for_Beginner/blob/26c959a31f279295931130833cb6d0a43592e26e/OS/README.md"
+   },
+   {
+    "name": "PCB & Context Switcing",
+    "heading": "Process Management",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Computer%20Science/Operating%20System/PCB%20%26%20Context%20Switcing.md"
+   },
+   {
+    "name": "Process Management & PCB",
+    "heading": "Process Management",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Computer%20Science/Operating%20System/Process%20Management%20%26%20PCB.md"
+   }
+  ],
+  "25": [
+   {
+    "name": "Process Address Space",
+    "heading": "프로세스의 주소 공간",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Computer%20Science/Operating%20System/Process%20Address%20Space.md"
+   },
+   {
+    "name": "Process vs Thread",
+    "heading": "프로세스 & 스레드",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Computer%20Science/Operating%20System/Process%20vs%20Thread.md"
+   }
+  ],
+  "26": [
+   {
+    "name": "CPU Scheduling",
+    "heading": "4. CPU 스케줄링의 종류",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Computer%20Science/Operating%20System/CPU%20Scheduling.md"
+   }
+  ],
+  "27": [
+   {
+    "name": "DeadLock",
+    "heading": "교착 상태를 예방 & 회피",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Computer%20Science/Operating%20System/DeadLock.md"
+   },
+   {
+    "name": "Interview List",
+    "heading": "교착상태(DeadLock)가 무엇이며, 4가지 조건은?",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Interview/Interview%20List.md"
+   }
+  ],
+  "28": [
+   {
+    "name": "Race Condition",
+    "heading": "[OS] Race Condition",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Computer%20Science/Operating%20System/Race%20Condition.md"
+   },
+   {
+    "name": "[java] Java에서의 Thread",
+    "heading": "스레드 동기화 방법",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Language/%5Bjava%5D%20Java%EC%97%90%EC%84%9C%EC%9D%98%20Thread.md"
+   },
+   {
+    "name": "Semaphore & Mutex",
+    "heading": "세마포어(Semaphore) & 뮤텍스(Mutex)",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Computer%20Science/Operating%20System/Semaphore%20%26%20Mutex.md"
+   }
+  ],
+  "29": [
+   {
+    "name": "Interview List",
+    "heading": "뮤텍스, 세마포어가 뭔지, 차이점은?",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Interview/Interview%20List.md"
+   },
+   {
+    "name": "Semaphore & Mutex",
+    "heading": "세마포어(Semaphore) & 뮤텍스(Mutex)",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Computer%20Science/Operating%20System/Semaphore%20%26%20Mutex.md"
+   }
+  ],
+  "30": [
+   {
+    "name": "OS",
+    "heading": "가상 메모리가 하는 일",
+    "url": "https://github.com/jbee37142/Interview_Question_for_Beginner/blob/26c959a31f279295931130833cb6d0a43592e26e/OS/README.md"
+   }
+  ],
+  "31": [
+   {
+    "name": "OS",
+    "heading": "Paging(페이징)",
+    "url": "https://github.com/jbee37142/Interview_Question_for_Beginner/blob/26c959a31f279295931130833cb6d0a43592e26e/OS/README.md"
+   },
+   {
+    "name": "Interview List",
+    "heading": "외부 단편화와 내부 단편화란?",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Interview/Interview%20List.md"
+   }
+  ],
+  "32": [
+   {
+    "name": "Page Replacement Algorithm",
+    "heading": "Page Reference String",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Computer%20Science/Operating%20System/Page%20Replacement%20Algorithm.md"
+   },
+   {
+    "name": "OS",
+    "heading": "최적 페이지 교체(Optimal Page Replacement)",
+    "url": "https://github.com/jbee37142/Interview_Question_for_Beginner/blob/26c959a31f279295931130833cb6d0a43592e26e/OS/README.md"
+   }
+  ],
+  "33": [
+   {
+    "name": "Interrupt",
+    "heading": "정의",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Computer%20Science/Operating%20System/Interrupt.md"
+   }
+  ],
+  "34": [
+   {
+    "name": "[OS] System Call (Fork Wait Exec)",
+    "heading": "[Operating System] System Call",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Computer%20Science/Operating%20System/%5BOS%5D%20System%20Call%20%28Fork%20Wait%20Exec%29.md"
+   }
+  ],
+  "35": [
+   {
+    "name": "IPC(Inter Process Communication)",
+    "heading": "IPC 종류",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Computer%20Science/Operating%20System/IPC%28Inter%20Process%20Communication%29.md"
+   }
+  ],
+  "36": [
+   {
+    "name": "Interview List",
+    "heading": "OSI 7계층을 설명하시오",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Interview/Interview%20List.md"
+   },
+   {
+    "name": "OSI 7 계층",
+    "heading": "7계층은 왜 나눌까?",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Computer%20Science/Network/OSI%207%20%EA%B3%84%EC%B8%B5.md"
+   }
+  ],
+  "37": [
+   {
+    "name": "Interview List",
+    "heading": "UDP란?",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Interview/Interview%20List.md"
+   },
+   {
+    "name": "UDP",
+    "heading": "",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Computer%20Science/Network/UDP.md"
+   },
+   {
+    "name": "TCP (흐름제어혼잡제어)",
+    "heading": "",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Computer%20Science/Network/TCP%20%28%ED%9D%90%EB%A6%84%EC%A0%9C%EC%96%B4%ED%98%BC%EC%9E%A1%EC%A0%9C%EC%96%B4%29.md"
+   }
+  ],
+  "38": [
+   {
+    "name": "TCP 3 way handshake & 4 way handshake",
+    "heading": "3 way handshake - 연결 성립",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Computer%20Science/Network/TCP%203%20way%20handshake%20%26%204%20way%20handshake.md"
+   },
+   {
+    "name": "Interview List",
+    "heading": "3-way handshaking이란?",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Interview/Interview%20List.md"
+   },
+   {
+    "name": "TLS HandShake",
+    "heading": "진행 순서",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Computer%20Science/Network/TLS%20HandShake.md"
+   }
+  ],
+  "39": [
+   {
+    "name": "TCP (흐름제어혼잡제어)",
+    "heading": "2. 혼잡제어 (Congestion Control)",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Computer%20Science/Network/TCP%20%28%ED%9D%90%EB%A6%84%EC%A0%9C%EC%96%B4%ED%98%BC%EC%9E%A1%EC%A0%9C%EC%96%B4%29.md"
+   }
+  ],
+  "40": [
+   {
+    "name": "브라우저 동작 방법",
+    "heading": "요약",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Web/%EB%B8%8C%EB%9D%BC%EC%9A%B0%EC%A0%80%20%EB%8F%99%EC%9E%91%20%EB%B0%A9%EB%B2%95.md"
+   }
+  ],
+  "41": [
+   {
+    "name": "DNS",
+    "heading": "DNS (Domain Name Server)",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Computer%20Science/Network/DNS.md"
+   }
+  ],
+  "42": [
+   {
+    "name": "Network",
+    "heading": "HTTPS",
+    "url": "https://github.com/jbee37142/Interview_Question_for_Beginner/blob/26c959a31f279295931130833cb6d0a43592e26e/Network/README.md"
+   },
+   {
+    "name": "HTTP & HTTPS",
+    "heading": "",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Computer%20Science/Network/HTTP%20%26%20HTTPS.md"
+   }
+  ],
+  "43": [
+   {
+    "name": "TLS HandShake",
+    "heading": "진행 순서",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Computer%20Science/Network/TLS%20HandShake.md"
+   }
+  ],
+  "44": [
+   {
+    "name": "대칭키 & 공개키",
+    "heading": "대칭키(Symmetric Key)",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Computer%20Science/Network/%EB%8C%80%EC%B9%AD%ED%82%A4%20%26%20%EA%B3%B5%EA%B0%9C%ED%82%A4.md"
+   },
+   {
+    "name": "HTTP & HTTPS",
+    "heading": "HTTPS 통신 흐름",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Computer%20Science/Network/HTTP%20%26%20HTTPS.md"
+   }
+  ],
+  "45": [
+   {
+    "name": "HTTP Request Methods",
+    "heading": "",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Web/HTTP%20Request%20Methods.md"
+   },
+   {
+    "name": "Network",
+    "heading": "HTTP의 GET과 POST 비교",
+    "url": "https://github.com/jbee37142/Interview_Question_for_Beginner/blob/26c959a31f279295931130833cb6d0a43592e26e/Network/README.md"
+   }
+  ],
+  "46": [
+   {
+    "name": "Network",
+    "heading": "HTTP의 GET과 POST 비교",
+    "url": "https://github.com/jbee37142/Interview_Question_for_Beginner/blob/26c959a31f279295931130833cb6d0a43592e26e/Network/README.md"
+   },
+   {
+    "name": "Interview List",
+    "heading": "GET과 POST의 차이는?",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Interview/Interview%20List.md"
+   }
+  ],
+  "47": [
+   {
+    "name": "HTTP status code",
+    "heading": "",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Web/HTTP%20status%20code.md"
+   }
+  ],
+  "48": [
+   {
+    "name": "[Web] REST API",
+    "heading": "",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Web/%5BWeb%5D%20REST%20API.md"
+   },
+   {
+    "name": "Development_common_sense",
+    "heading": "RESTful API",
+    "url": "https://github.com/jbee37142/Interview_Question_for_Beginner/blob/26c959a31f279295931130833cb6d0a43592e26e/Development_common_sense/README.md"
+   }
+  ],
+  "49": [
+   {
+    "name": "Cookie & Session",
+    "heading": "",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Web/Cookie%20%26%20Session.md"
+   }
+  ],
+  "50": [
+   {
+    "name": "JWT(JSON Web Token)",
+    "heading": "JWT (JSON Web Token)",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Web/JWT%28JSON%20Web%20Token%29.md"
+   },
+   {
+    "name": "인증방식",
+    "heading": "JWT",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Web/%EC%9D%B8%EC%A6%9D%EB%B0%A9%EC%8B%9D.md"
+   }
+  ],
+  "51": [
+   {
+    "name": "FrontEnd",
+    "heading": "CORS",
+    "url": "https://github.com/jbee37142/Interview_Question_for_Beginner/blob/26c959a31f279295931130833cb6d0a43592e26e/FrontEnd/README.md"
+   }
+  ],
+  "52": [
+   {
+    "name": "[Network] Blocking,Non-blocking & Synchronous,Asynchronous",
+    "heading": "Synchronous/Asynchronous",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Computer%20Science/Network/%5BNetwork%5D%20Blocking%2CNon-blocking%20%26%20Synchronous%2CAsynchronous.md"
+   },
+   {
+    "name": "OS",
+    "heading": "Sync vs Async",
+    "url": "https://github.com/jbee37142/Interview_Question_for_Beginner/blob/26c959a31f279295931130833cb6d0a43592e26e/OS/README.md"
+   }
+  ],
+  "53": [
+   {
+    "name": "로드 밸런싱(Load Balancing)",
+    "heading": "",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Computer%20Science/Network/%EB%A1%9C%EB%93%9C%20%EB%B0%B8%EB%9F%B0%EC%8B%B1%28Load%20Balancing%29.md"
+   }
+  ],
+  "54": [
+   {
+    "name": "Database",
+    "heading": "트랜잭션(Transaction)이란 무엇인가?",
+    "url": "https://github.com/jbee37142/Interview_Question_for_Beginner/blob/26c959a31f279295931130833cb6d0a43592e26e/Database/README.md"
+   },
+   {
+    "name": "Transaction",
+    "heading": "트렌잭션이란?",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Computer%20Science/Database/Transaction.md"
+   },
+   {
+    "name": "Transaction Isolation Level",
+    "heading": "Isolation level의 필요성",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Computer%20Science/Database/Transaction%20Isolation%20Level.md"
+   }
+  ],
+  "55": [
+   {
+    "name": "Transaction Isolation Level",
+    "heading": "Isolation level 종류",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Computer%20Science/Database/Transaction%20Isolation%20Level.md"
+   }
+  ],
+  "56": [
+   {
+    "name": "Transaction Isolation Level",
+    "heading": "Isolation level 종류",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Computer%20Science/Database/Transaction%20Isolation%20Level.md"
+   }
+  ],
+  "57": [
+   {
+    "name": "Database",
+    "heading": "인덱스(Index)란 무엇인가?",
+    "url": "https://github.com/jbee37142/Interview_Question_for_Beginner/blob/26c959a31f279295931130833cb6d0a43592e26e/Database/README.md"
+   }
+  ],
+  "58": [
+   {
+    "name": "Database",
+    "heading": "Index 의 성능과 고려해야할 사항",
+    "url": "https://github.com/jbee37142/Interview_Question_for_Beginner/blob/26c959a31f279295931130833cb6d0a43592e26e/Database/README.md"
+   },
+   {
+    "name": "[DB] Index",
+    "heading": "DML이 일어났을 때의 상황",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Computer%20Science/Database/%5BDB%5D%20Index.md"
+   }
+  ],
+  "59": [
+   {
+    "name": "Database",
+    "heading": "Clustered Index vs Non-clustered Index",
+    "url": "https://github.com/jbee37142/Interview_Question_for_Beginner/blob/26c959a31f279295931130833cb6d0a43592e26e/Database/README.md"
+   }
+  ],
+  "60": [
+   {
+    "name": "정규화(Normalization)",
+    "heading": "Normalization",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Computer%20Science/Database/%EC%A0%95%EA%B7%9C%ED%99%94%28Normalization%29.md"
+   },
+   {
+    "name": "Database",
+    "heading": "제 3 정규형",
+    "url": "https://github.com/jbee37142/Interview_Question_for_Beginner/blob/26c959a31f279295931130833cb6d0a43592e26e/Database/README.md"
+   }
+  ],
+  "61": [
+   {
+    "name": "Database",
+    "heading": "반정규화(De-normalization, 비정규화)",
+    "url": "https://github.com/jbee37142/Interview_Question_for_Beginner/blob/26c959a31f279295931130833cb6d0a43592e26e/Database/README.md"
+   }
+  ],
+  "62": [
+   {
+    "name": "[DB] Anomaly",
+    "heading": "",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Computer%20Science/Database/%5BDB%5D%20Anomaly.md"
+   },
+   {
+    "name": "Database",
+    "heading": "1-1. 갱신 이상에는 어떠한 것들이 있는가?",
+    "url": "https://github.com/jbee37142/Interview_Question_for_Beginner/blob/26c959a31f279295931130833cb6d0a43592e26e/Database/README.md"
+   }
+  ],
+  "63": [
+   {
+    "name": "[DB] Key",
+    "heading": "",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Computer%20Science/Database/%5BDB%5D%20Key.md"
+   }
+  ],
+  "64": [
+   {
+    "name": "[Database SQL] JOIN",
+    "heading": "조인이란?",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Computer%20Science/Database/%5BDatabase%20SQL%5D%20JOIN.md"
+   }
+  ],
+  "65": [
+   {
+    "name": "SQL과 NOSQL의 차이",
+    "heading": "확장 개념",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Computer%20Science/Database/SQL%EA%B3%BC%20NOSQL%EC%9D%98%20%EC%B0%A8%EC%9D%B4.md"
+   }
+  ],
+  "66": [
+   {
+    "name": "SQL Injection",
+    "heading": "",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Computer%20Science/Database/SQL%20Injection.md"
+   }
+  ],
+  "67": [],
+  "68": [
+   {
+    "name": "Redis",
+    "heading": "",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Computer%20Science/Database/Redis.md"
+   }
+  ],
+  "69": [
+   {
+    "name": "Database",
+    "heading": "트랜잭션을 사용할 때 주의할 점",
+    "url": "https://github.com/jbee37142/Interview_Question_for_Beginner/blob/26c959a31f279295931130833cb6d0a43592e26e/Database/README.md"
+   }
+  ],
+  "70": [
+   {
+    "name": "[java] 자바 컴파일 과정",
+    "heading": "자바 컴파일 순서",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Language/%5Bjava%5D%20%EC%9E%90%EB%B0%94%20%EC%BB%B4%ED%8C%8C%EC%9D%BC%20%EA%B3%BC%EC%A0%95.md"
+   },
+   {
+    "name": "[java] 자바 가상 머신(Java Virtual Machine)",
+    "heading": "클래스 로더",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Language/%5Bjava%5D%20%EC%9E%90%EB%B0%94%20%EA%B0%80%EC%83%81%20%EB%A8%B8%EC%8B%A0%28Java%20Virtual%20Machine%29.md"
+   }
+  ],
+  "71": [
+   {
+    "name": "[java] 자바 가상 머신(Java Virtual Machine)",
+    "heading": "가비지 컬렉션(Garbage Collection)",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Language/%5Bjava%5D%20%EC%9E%90%EB%B0%94%20%EA%B0%80%EC%83%81%20%EB%A8%B8%EC%8B%A0%28Java%20Virtual%20Machine%29.md"
+   },
+   {
+    "name": "Java",
+    "heading": "JVM 에 대해서, GC 의 원리",
+    "url": "https://github.com/jbee37142/Interview_Question_for_Beginner/blob/26c959a31f279295931130833cb6d0a43592e26e/Java/README.md"
+   }
+  ],
+  "72": [
+   {
+    "name": "[java] String StringBuilder StringBuffer 차이",
+    "heading": "String, StringBuffer, StringBuilder",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Language/%5Bjava%5D%20String%20StringBuilder%20StringBuffer%20%EC%B0%A8%EC%9D%B4.md"
+   },
+   {
+    "name": "Interview List",
+    "heading": "",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Interview/Interview%20List.md"
+   }
+  ],
+  "73": [
+   {
+    "name": "[java] Call by value와 Call by reference",
+    "heading": "Java 함수 호출 방식",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Language/%5Bjava%5D%20Call%20by%20value%EC%99%80%20Call%20by%20reference.md"
+   }
+  ],
+  "74": [],
+  "75": [
+   {
+    "name": "[Java] Interview List",
+    "heading": "추상 클래스와 인터페이스 차이는?",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Interview/%5BJava%5D%20Interview%20List.md"
+   },
+   {
+    "name": "Template Method Pattern",
+    "heading": "abstract와 Interface의 차이는?",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Design%20Pattern/Template%20Method%20Pattern.md"
+   }
+  ],
+  "76": [
+   {
+    "name": "Java",
+    "heading": "Overriding vs Overloading",
+    "url": "https://github.com/jbee37142/Interview_Question_for_Beginner/blob/26c959a31f279295931130833cb6d0a43592e26e/Java/README.md"
+   },
+   {
+    "name": "[Java] Interview List",
+    "heading": "오버로딩과 오버라이딩 차이는?",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Interview/%5BJava%5D%20Interview%20List.md"
+   }
+  ],
+  "77": [],
+  "78": [
+   {
+    "name": "[Java] Auto Boxing & Unboxing",
+    "heading": "[Java] 오토 박싱 & 오토 언박싱",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Language/%5BJava%5D%20Auto%20Boxing%20%26%20Unboxing.md"
+   },
+   {
+    "name": "Java",
+    "heading": "AutoBoxing",
+    "url": "https://github.com/jbee37142/Interview_Question_for_Beginner/blob/26c959a31f279295931130833cb6d0a43592e26e/Java/README.md"
+   }
+  ],
+  "79": [],
+  "80": [
+   {
+    "name": "Java",
+    "heading": "final keyword",
+    "url": "https://github.com/jbee37142/Interview_Question_for_Beginner/blob/26c959a31f279295931130833cb6d0a43592e26e/Java/README.md"
+   }
+  ],
+  "81": [
+   {
+    "name": "Java",
+    "heading": "Collection",
+    "url": "https://github.com/jbee37142/Interview_Question_for_Beginner/blob/26c959a31f279295931130833cb6d0a43592e26e/Java/README.md"
+   },
+   {
+    "name": "[Java] Interview List",
+    "heading": "",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Interview/%5BJava%5D%20Interview%20List.md"
+   }
+  ],
+  "82": [
+   {
+    "name": "DataStructure",
+    "heading": "해시 버킷 동적 확장(Resize)",
+    "url": "https://github.com/jbee37142/Interview_Question_for_Beginner/blob/26c959a31f279295931130833cb6d0a43592e26e/DataStructure/README.md"
+   },
+   {
+    "name": "Hash",
+    "heading": "해시(Hash)",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Computer%20Science/Data%20Structure/Hash.md"
+   },
+   {
+    "name": "Data Structure",
+    "heading": "충돌(collision) 해결방안",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Computer%20Science/Data%20Structure/README.md"
+   }
+  ],
+  "83": [
+   {
+    "name": "[java] Java에서의 Thread",
+    "heading": "스레드 생성",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Language/%5Bjava%5D%20Java%EC%97%90%EC%84%9C%EC%9D%98%20Thread.md"
+   }
+  ],
+  "84": [
+   {
+    "name": "Java",
+    "heading": "동기화(Synchronized)",
+    "url": "https://github.com/jbee37142/Interview_Question_for_Beginner/blob/26c959a31f279295931130833cb6d0a43592e26e/Java/README.md"
+   }
+  ],
+  "85": [
+   {
+    "name": "[java] Stream",
+    "heading": "JAVA Stream",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Language/%5Bjava%5D%20Stream.md"
+   },
+   {
+    "name": "[Java] Java 8 정리",
+    "heading": "",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Language/%5BJava%5D%20Java%208%20%EC%A0%95%EB%A6%AC.md"
+   }
+  ],
+  "86": [
+   {
+    "name": "[java] Stream",
+    "heading": "Optional 클래스",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Language/%5Bjava%5D%20Stream.md"
+   }
+  ],
+  "87": [
+   {
+    "name": "[Java] 직렬화(Serialization)",
+    "heading": "",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Language/%5BJava%5D%20%EC%A7%81%EB%A0%AC%ED%99%94%28Serialization%29.md"
+   }
+  ],
+  "88": [
+   {
+    "name": "[java] Casting(업캐스팅 & 다운캐스팅)",
+    "heading": "캐스팅이란?",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Language/%5Bjava%5D%20Casting%28%EC%97%85%EC%BA%90%EC%8A%A4%ED%8C%85%20%26%20%EB%8B%A4%EC%9A%B4%EC%BA%90%EC%8A%A4%ED%8C%85%29.md"
+   }
+  ],
+  "89": [
+   {
+    "name": "Java",
+    "heading": "Generic",
+    "url": "https://github.com/jbee37142/Interview_Question_for_Beginner/blob/26c959a31f279295931130833cb6d0a43592e26e/Java/README.md"
+   },
+   {
+    "name": "[Java] Interview List",
+    "heading": "제네릭이란?",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Interview/%5BJava%5D%20Interview%20List.md"
+   }
+  ],
+  "90": [
+   {
+    "name": "Object-Oriented Programming",
+    "heading": "특징",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Computer%20Science/Software%20Engineering/Object-Oriented%20Programming.md"
+   }
+  ],
+  "91": [
+   {
+    "name": "SOLID",
+    "heading": "Example",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Design%20Pattern/SOLID.md"
+   },
+   {
+    "name": "Object-Oriented Programming",
+    "heading": "객체 지향 설계 원칙",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Computer%20Science/Software%20Engineering/Object-Oriented%20Programming.md"
+   }
+  ],
+  "92": [
+   {
+    "name": "[Java] 컴포지션(Composition)",
+    "heading": "",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Language/%5BJava%5D%20%EC%BB%B4%ED%8F%AC%EC%A7%80%EC%85%98%28Composition%29.md"
+   }
+  ],
+  "93": [
+   {
+    "name": "Singleton Pattern",
+    "heading": "멀티스레드 환경에서 안전한 싱글톤 만드는 법",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Design%20Pattern/Singleton%20Pattern.md"
+   },
+   {
+    "name": "DesignPattern",
+    "heading": "구현",
+    "url": "https://github.com/jbee37142/Interview_Question_for_Beginner/blob/26c959a31f279295931130833cb6d0a43592e26e/DesignPattern/README.md"
+   }
+  ],
+  "94": [
+   {
+    "name": "Strategy Pattern",
+    "heading": "스트레티지 패턴(Strategy Pattern)",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Design%20Pattern/Strategy%20Pattern.md"
+   }
+  ],
+  "95": [
+   {
+    "name": "Design Pattern_Template Method",
+    "heading": "디자인 패턴 Template Method Pattern",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Design%20Pattern/Design%20Pattern_Template%20Method.md"
+   },
+   {
+    "name": "Template Method Pattern",
+    "heading": "[디자인 패턴] Template Method Pattern",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Design%20Pattern/Template%20Method%20Pattern.md"
+   },
+   {
+    "name": "Strategy Pattern",
+    "heading": "스트레티지 패턴(Strategy Pattern)",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Design%20Pattern/Strategy%20Pattern.md"
+   }
+  ],
+  "96": [
+   {
+    "name": "Design Pattern_Factory Method",
+    "heading": "Design Pattern - Factory Method Pattern",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Design%20Pattern/Design%20Pattern_Factory%20Method.md"
+   }
+  ],
+  "97": [
+   {
+    "name": "Observer pattern",
+    "heading": "옵저버 패턴(Observer pattern)",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Design%20Pattern/Observer%20pattern.md"
+   }
+  ],
+  "98": [
+   {
+    "name": "Adapter Pattern",
+    "heading": "어댑터 패턴",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Design%20Pattern/Adapter%20Pattern.md"
+   },
+   {
+    "name": "Design Pattern_Adapter",
+    "heading": "Design Pattern - Adapter Pattern",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Design%20Pattern/Design%20Pattern_Adapter.md"
+   }
+  ],
+  "99": [
+   {
+    "name": "Development_common_sense",
+    "heading": "TDD 란 무엇인가",
+    "url": "https://github.com/jbee37142/Interview_Question_for_Beginner/blob/26c959a31f279295931130833cb6d0a43592e26e/Development_common_sense/README.md"
+   },
+   {
+    "name": "TDD(Test Driven Development)",
+    "heading": "TDD : 테스트 주도 개발",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Computer%20Science/Software%20Engineering/TDD%28Test%20Driven%20Development%29.md"
+   }
+  ],
+  "100": [
+   {
+    "name": "마이크로서비스 아키텍처(MSA)",
+    "heading": "Monolithic vs MSA",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Computer%20Science/Software%20Engineering/%EB%A7%88%EC%9D%B4%ED%81%AC%EB%A1%9C%EC%84%9C%EB%B9%84%EC%8A%A4%20%EC%95%84%ED%82%A4%ED%85%8D%EC%B2%98%28MSA%29.md"
+   }
+  ],
+  "101": [
+   {
+    "name": "Interview List",
+    "heading": "DI(Dependency Injection)",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Interview/Interview%20List.md"
+   }
+  ],
+  "102": [
+   {
+    "name": "Interview List",
+    "heading": "DI(Dependency Injection)",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Interview/Interview%20List.md"
+   }
+  ],
+  "103": [
+   {
+    "name": "Interview List",
+    "heading": "AOP(Aspect Oriented Programming)",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Interview/Interview%20List.md"
+   }
+  ],
+  "104": [
+   {
+    "name": "Database",
+    "heading": "트랜잭션을 사용할 때 주의할 점",
+    "url": "https://github.com/jbee37142/Interview_Question_for_Beginner/blob/26c959a31f279295931130833cb6d0a43592e26e/Database/README.md"
+   },
+   {
+    "name": "Transaction",
+    "heading": "트렌잭션이란?",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Computer%20Science/Database/Transaction.md"
+   }
+  ],
+  "105": [
+   {
+    "name": "[Spring] Bean Scope",
+    "heading": "",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Web/Spring/%5BSpring%5D%20Bean%20Scope.md"
+   }
+  ],
+  "106": [
+   {
+    "name": "Spring MVC",
+    "heading": "Spring MVC Framework",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Web/Spring/Spring%20MVC.md"
+   }
+  ],
+  "107": [],
+  "108": [
+   {
+    "name": "JPA",
+    "heading": "",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Web/Spring/JPA.md"
+   },
+   {
+    "name": "[Spring Data JPA] 더티 체킹 (Dirty Checking)",
+    "heading": "ex) 주문 취소 기능",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Web/Spring/%5BSpring%20Data%20JPA%5D%20%EB%8D%94%ED%8B%B0%20%EC%B2%B4%ED%82%B9%20%28Dirty%20Checking%29.md"
+   }
+  ],
+  "109": [
+   {
+    "name": "[Spring Data JPA] 더티 체킹 (Dirty Checking)",
+    "heading": "ex) 주문 취소 기능",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Web/Spring/%5BSpring%20Data%20JPA%5D%20%EB%8D%94%ED%8B%B0%20%EC%B2%B4%ED%82%B9%20%28Dirty%20Checking%29.md"
+   }
+  ],
+  "110": [],
+  "111": [],
+  "112": [
+   {
+    "name": "Web Server와 WAS의 차이",
+    "heading": "",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Web/Web%20Server%EC%99%80%20WAS%EC%9D%98%20%EC%B0%A8%EC%9D%B4.md"
+   }
+  ],
+  "113": [
+   {
+    "name": "인증방식",
+    "heading": "동작방식",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Web/%EC%9D%B8%EC%A6%9D%EB%B0%A9%EC%8B%9D.md"
+   }
+  ],
+  "114": [
+   {
+    "name": "OAuth",
+    "heading": "",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Web/OAuth.md"
+   },
+   {
+    "name": "인증방식",
+    "heading": "동작방식",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Web/%EC%9D%B8%EC%A6%9D%EB%B0%A9%EC%8B%9D.md"
+   }
+  ],
+  "115": [
+   {
+    "name": "CSRF & XSS",
+    "heading": "XSS",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Web/CSRF%20%26%20XSS.md"
+   }
+  ],
+  "116": [
+   {
+    "name": "CSR & SSR",
+    "heading": "",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Web/CSR%20%26%20SSR.md"
+   }
+  ],
+  "117": [
+   {
+    "name": "Logging Level",
+    "heading": "",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Web/Logging%20Level.md"
+   }
+  ],
+  "118": [
+   {
+    "name": "SQL과 NOSQL의 차이",
+    "heading": "확장 개념",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Computer%20Science/Database/SQL%EA%B3%BC%20NOSQL%EC%9D%98%20%EC%B0%A8%EC%9D%B4.md"
+   },
+   {
+    "name": "시스템 규모 확장",
+    "heading": "",
+    "url": "https://github.com/gyoogle/tech-interview-for-developer/blob/41a7e91356adae7ee598d5ee3c27438449ce55d8/Web/DevOps/%EC%8B%9C%EC%8A%A4%ED%85%9C%20%EA%B7%9C%EB%AA%A8%20%ED%99%95%EC%9E%A5.md"
+   }
+  ],
+  "119": [],
+  "120": []
+ }
+}

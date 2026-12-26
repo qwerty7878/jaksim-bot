@@ -38,6 +38,9 @@ def mission_message(view: dict) -> dict:
                 "disabled": a["done"]} for a in view.get("answers") or []]
     if buttons:  # 면접 질문마다 [답변하기] (한 줄에 5개까지, 최대 5줄)
         msg["components"] = [{"type": 1, "components": buttons[i:i + 5]} for i in range(0, min(len(buttons), 25), 5)]
+    if view.get("study") and len(msg.get("components", [])) < 5:
+        msg.setdefault("components", []).append({"type": 1, "components": [
+            {"type": 2, "style": 2, "custom_id": view["study"], "label": "공부하러 가기", "emoji": {"name": "📚"}}]})
     return msg
 
 
@@ -128,6 +131,31 @@ def grade_message(view: dict) -> str:
     if view.get("followup"):
         lines += ["", f"🎤 **꼬리 질문**: {view['followup']}"]
     return "\n".join(lines)[:1990]
+
+
+EMBED_TOTAL = 5800  # 디스코드 한도: 메시지 하나의 임베드 글자 합계 6000
+
+
+def study_message(materials: list[dict]) -> dict:
+    """[공부하러 가기] 결과 (본인에게만). 링크가 길어서 질문마다 임베드 하나로 나눈다"""
+    from core.interview import TRACKS
+    esc = lambda t: t.replace("[", "(").replace("]", ")")  # noqa: E731
+    embeds, total = [], 0
+    for m in materials[:10]:  # 임베드는 메시지당 10개까지
+        title = f"{TRACKS[m['track']]['emoji']} {m['title']}"[:250]
+        lines = [f"- [{esc(d['name'])[:80]}]({d['url']})" + (f" · '{esc(d['heading'])[:80]}' 부분" if d["heading"] else "")
+                 for d in m["docs"]] or ["-# 찾아 둔 글이 없는 주제예요. 검색으로 찾아보세요"]
+        lines.append(f"- 🔎 [구글에서 더 찾기]({m['search']})")
+        while len(lines) > 1 and total + len(title) + len("\n".join(lines)) > EMBED_TOTAL:
+            lines.pop(-2)  # 넘치면 글부터 줄이고 검색 링크는 남긴다
+        text = "\n".join(lines)
+        if total + len(title) + len(text) > EMBED_TOTAL:
+            break
+        embeds.append({"title": title, "description": text, "color": 0x5865F2})
+        total += len(title) + len(text)
+    return {"content": "## 📚 공부하러 가기\n읽고 나서 미션 메시지의 답변하기 버튼을 눌러 주세요.\n"
+                       "-# 공개 저장소에서 찾은 글이라 질문과 조금 다를 수 있어요. 노션 링크는 열람 권한이 있어야 열려요",
+            "embeds": embeds, "allowed_mentions": {"parse": []}}
 
 
 def explain_menu(discord_id: str, qid: int, keys: list[str]) -> list[dict]:

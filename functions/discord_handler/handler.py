@@ -282,6 +282,24 @@ def _component(interaction: dict, base_url: str, context=None) -> dict:
             return _ephemeral(f"이미 통과한 질문이에요 ({item.get('score', '-')}점).")
         return interview_modal(item["track"], label, item["title"], i)
 
+    # ── 미션 메시지의 [공부하러 가기]: st:<주인 디스코드 ID>:<YYYYMMDD>. 읽기만 하므로 지난 미션도 볼 수 있다 ──
+    if cid.startswith("st:"):
+        import datetime as dt
+        from channels.discord import study_message
+        from core.study import materials
+        _, owner, ymd = (cid.split(":") + ["", ""])[:3]
+        if owner != discord_id:
+            return _ephemeral("본인 미션의 자료만 볼 수 있어요.")
+        try:
+            day = dt.datetime.strptime(ymd, "%Y%m%d").date()
+        except ValueError:
+            return _ephemeral("미션을 찾지 못했어요.")
+        uid = repo.find_user_id_by_discord(discord_id)
+        found = materials(((repo.get_mission(uid, day) if uid else None) or {}).get("items") or [])
+        if not found:
+            return _ephemeral("이 미션에는 CS 질문이 없어요.")
+        return {"type": RESPONSE_MESSAGE, "data": {**study_message(found), "flags": 64}}
+
     # ── 채점 결과의 '해설 보기' 메뉴: ex:<주인 디스코드 ID>:<CS 기본 질문 id>, 값 = 핵심 위치 ──
     if cid.startswith("ex:"):
         _, owner, qid = (cid.split(":") + ["", ""])[:3]

@@ -147,6 +147,9 @@ def mission_view(discord_id: str, day: dt.date, items: list[dict], base_level: i
         "time_left": time_left_text(now),
         "rows": rows,
         "answers": answers,
+        # CS 질문이 있으면 답하기 전에 읽을 자료 버튼 (core/study.py)
+        "study": f"st:{discord_id}:{day.strftime('%Y%m%d')}"
+                 if any(it["type"] == "interview" and it.get("track") in ("cs_basic", "cs_advanced") for it in items) else None,
         "empty": None if items else "오늘은 추천할 문제를 찾지 못했어요. `/등록`으로 백준 아이디와 기준 티어를 확인해 주세요.",
         "streak": streak,
         "notes": list(notes or []),  # 미션은 아니지만 알려 줄 것 (예: 면접 진행 중인 회사)
