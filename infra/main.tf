@@ -129,7 +129,7 @@ resource "aws_lambda_function" "discord_handler" {
   filename         = data.archive_file.discord_handler.output_path
   source_code_hash = data.archive_file.discord_handler.output_base64sha256
   timeout          = 90 # AI 코드 리뷰가 비동기로 이 함수에서 돈다 (Gemini 최대 50초 대기)
-  memory_size      = 512 # CPU도 같이 늘어나 첫 실행(콜드 스타트)이 빨라진다
+  memory_size      = 1024 # 48MP HEIC 인증 사진을 줄이는 데 600MB쯤 쓴다. CPU도 같이 늘어나 첫 실행이 빨라진다
 
   environment {
     variables = {
