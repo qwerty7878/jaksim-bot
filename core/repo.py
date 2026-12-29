@@ -478,6 +478,14 @@ class Repo:
         self.table.put_item(Item={**cfg, "PK": f"GUILD#{guild_id}", "SK": "CONFIG", "guildId": guild_id,
                                   "updatedAt": _now()})
 
+    # ── 개발 라운지의 CS 공부 자료 글 (core/library.py) ──
+    def get_library(self, guild_id: str) -> dict:
+        item = self.table.get_item(Key={"PK": f"GUILD#{guild_id}", "SK": "LIBRARY"}).get("Item")
+        return _plain(item or {}).get("posts") or {}
+
+    def save_library(self, guild_id: str, posts: dict) -> None:
+        self.table.put_item(Item={"PK": f"GUILD#{guild_id}", "SK": "LIBRARY", "posts": posts, "updatedAt": _now()})
+
     # ── 주간 현황표 메시지 (주마다 하나, 매일 같은 메시지를 고친다) ──
     def get_board_message(self, guild_id: str, week: dt.date) -> str | None:
         item = self.table.get_item(Key={"PK": f"GUILD#{guild_id}", "SK": f"BOARD#{week.isoformat()}"}).get("Item")

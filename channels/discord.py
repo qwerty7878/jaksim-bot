@@ -198,6 +198,12 @@ def study_message(materials: list[dict]) -> dict:
     embeds, total = [], 0
     for m in materials[:10]:  # 임베드는 메시지당 10개까지
         title = f"{TRACKS[m['track']]['emoji']} {m['title']}"[:250]
+        if m.get("lounge"):  # 라운지 자료 글의 그 질문이 있는 메시지로 바로 이동
+            lounge = m["lounge"]
+            text = f"📚 [개발 라운지에서 읽기 · {lounge['category']}]({lounge['url']})"
+            embeds.append({"title": title, "description": text, "color": 0x5865F2})
+            total += len(title) + len(text)
+            continue
         lines = [f"- [{esc(d['name'])[:80]}]({d['url']})" + (f" · '{esc(d['heading'])[:80]}' 부분" if d["heading"] else "")
                  for d in m["docs"]] or ["-# 찾아 둔 글이 없는 주제예요. 검색으로 찾아보세요"]
         lines.append(f"- 🔎 [구글에서 더 찾기]({m['search']})")

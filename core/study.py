@@ -29,6 +29,6 @@ def materials(items: list[dict]) -> list[dict]:
             docs = load_links().get(str(it["id"]), [])
         elif it.get("pageId"):
             docs = [{"name": "노션에서 보기", "heading": "", "url": f"https://www.notion.so/{it['pageId'].replace('-', '')}"}]
-        out.append({"track": it["track"], "title": it["title"], "docs": docs,
+        out.append({"track": it["track"], "id": it.get("id"), "title": it["title"], "docs": docs,
                     "search": "https://www.google.com/search?" + urllib.parse.urlencode({"q": it["title"][:60]})})
     return out

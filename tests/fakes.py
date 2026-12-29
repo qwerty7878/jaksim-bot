@@ -1,4 +1,5 @@
 """테스트용 가짜 저장소에 섞어 쓰는 스터디·한도·중복 방지 기능"""
+import copy
 
 
 class TenancyFake:
@@ -91,6 +92,12 @@ class HubRepoFake(TenancyFake):
     def _id(self, p):
         self._n += 1
         return f"{p}{self._n}"
+
+    def get_library(self, gid):
+        return copy.deepcopy(getattr(self, "library", {}).get(gid, {}))
+
+    def save_library(self, gid, posts):
+        self.library = {**getattr(self, "library", {}), gid: copy.deepcopy(posts)}
 
     def find_user_id_by_discord(self, d):
         return self.links.get(d)

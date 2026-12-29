@@ -382,6 +382,11 @@ def handler(event, context):
     if job == "weekly":
         from core.repo import Repo
         return weekly(Repo())
+    if job == "library":  # 수동 실행: 개발 라운지의 CS 공부 자료 글 올리기·고치기
+        from channels.discord_bot import BotClient
+        from core import library
+        from core.repo import Repo
+        return library.run(Repo(), BotClient())
     if job == "feed":
         from channels.discord_bot import BotClient
         from core import feed, news, review

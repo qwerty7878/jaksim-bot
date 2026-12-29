@@ -314,6 +314,15 @@ def _component(interaction: dict, base_url: str, context=None) -> dict:
         found = materials(((repo.get_mission(uid, day) if uid else None) or {}).get("items") or [])
         if not found:
             return _ephemeral("이 미션에는 CS 질문이 없어요.")
+        # CS 기본은 개발 라운지의 자료 글로 보낸다 (라운지를 볼 수 있는 개발 직군만. 아니면 링크를 여기서 보여 준다)
+        from core.library import FAMILY, link_for
+        profile = repo.get_profile(uid) or {}
+        gid = interaction.get("guild_id") or profile.get("homeGuildId")
+        if gid and family_of(job_of(profile)) == FAMILY:
+            lib = repo.get_library(gid)
+            for m in found:
+                if m["track"] == "cs_basic":
+                    m["lounge"] = link_for(lib, gid, m)
         return {"type": RESPONSE_MESSAGE, "data": {**study_message(found), "flags": 64}}
 
     # ── 채점 결과의 '해설 보기' 메뉴: ex:<주인 디스코드 ID>:<CS 기본 질문 id>, 값 = 핵심 위치 ──
