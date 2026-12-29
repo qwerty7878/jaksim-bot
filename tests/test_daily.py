@@ -8,7 +8,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from channels.discord import remind_message, summary_message, mission_message
+from channels.discord import message_text, mission_message, remind_message, summary_message
 from core.daily import judge, next_streak, remind_view, summary_view
 from core.mission import KST, mission_view
 
@@ -57,7 +57,7 @@ def test_summary_message_sorted_and_silent():
 
 def test_morning_message_shows_streak():
     v = mission_view("1", D, items("todo"), 13, streak=3)
-    assert "🔥 3일 연속 중" in mission_message(v)["content"]
+    assert "🔥 3일 연속 중" in message_text(mission_message(v))
 
 
 from fakes import TenancyFake  # noqa: E402

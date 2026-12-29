@@ -83,6 +83,8 @@ def test_github_command_requires_register_and_blocks_others_repo():
 # ── 웹훅 처리 ──
 os.environ.setdefault("DISCORD_PUBLIC_KEY", "00" * 32)
 sys.path.insert(0, os.path.join(ROOT, "functions", "discord_handler"))
+
+from channels.discord import message_text  # noqa: E402
 import importlib  # noqa: E402
 handler_module = importlib.import_module("handler")
 
@@ -131,7 +133,7 @@ def test_push_marks_done_and_edits_message(monkeypatch):
     assert status == 200 and res["updated"] == 1
     assert repo.updated[0]["status"] == "done"
     url, msg_id, payload = edits[0]
-    assert msg_id == "m1" and "**1/2**" in payload["content"] and "✅ ~~부분수열의 합" in payload["content"]
+    assert msg_id == "m1" and "**1/2**" in message_text(payload) and "✅ ~~부분수열의 합" in message_text(payload)
     assert posts == []  # 아직 다 안 풀었으니 축하 메시지 없음
 
 
@@ -204,7 +206,7 @@ def test_push_handles_dynamodb_decimals_and_redeliver(monkeypatch):
     headers, body = _push([f"백준/Silver/20310. 타노스/타노스.py"])
     repo = PushRepo(mission)
     st, res = handler_module.github_push(headers, body, repo, send_edit=lambda *a: edits.append(a), send_post=lambda *a: None)
-    assert st == 200 and res["updated"] == 1 and "실버3" in edits[0][2]["content"]
+    assert st == 200 and res["updated"] == 1 and "실버3" in message_text(edits[0][2])
     # 같은 커밋을 다시 보내도(Redeliver) 메시지는 다시 그린다
     st, res = handler_module.github_push(headers, body, repo, send_edit=lambda *a: edits.append(a), send_post=lambda *a: None)
     assert st == 200 and res["updated"] == 0 and len(edits) == 2

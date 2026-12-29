@@ -8,6 +8,7 @@ from core.tiers import DEFAULT_LEVEL, level_to_korean
 
 KST = dt.timezone(dt.timedelta(hours=9))  # 한국은 서머타임이 없어 고정 오프셋으로 충분
 WEEKDAYS = "월화수목금토일"
+COMMON_TYPES = {"habit", "scrap", "cert", "apply"}  # 직무와 상관없는 공통 미션. 나머지는 직무 미션
 
 
 def save_item_changes(repo, user_id: str, day: dt.date, before: list[dict], after: list[dict]) -> int:
@@ -94,7 +95,8 @@ def time_left_text(now: dt.datetime) -> str:
 
 
 def mission_view(discord_id: str, day: dt.date, items: list[dict], base_level: int | None = None,
-                 now: dt.datetime | None = None, streak: int = 0, notes: list[str] | None = None) -> dict:
+                 now: dt.datetime | None = None, streak: int = 0, notes: list[str] | None = None,
+                 job: str | None = None) -> dict:
     """채널과 무관한 '미션 카드' 데이터. 디스코드·슬랙·앱이 각자 모양으로 그린다."""
     now = now or dt.datetime.now(KST)
     done = sum(1 for it in items if it.get("status") == "done")
@@ -117,19 +119,18 @@ def mission_view(discord_id: str, day: dt.date, items: list[dict], base_level: i
             t = TRACKS.get(it.get("track"), {"emoji": "🎤", "label": "면접"})
             is_done = it.get("status") == "done"  # 'done'(완료 개수)을 덮어쓰지 않게 다른 이름을 쓴다
             meta = f"{t['emoji']} {t['label']}" + (f" · {it['score']}점" if is_done and it.get("score") is not None
-                                                  else " · `/면접답변`")
+                                                  else "")
             if it.get("retry"):
                 meta = "🔁 다시 · " + meta
             rows.append({"text": it["title"], "meta": meta, "url": None, "done": is_done})
         elif it["type"] in ("habit", "scrap"):
             from core.settings import HABITS
             h = HABITS.get(it.get("kind") or "scrap")
-            how = {"mail_or_proof": "메일 자동 · `/인증`",
-                   "notion_or_proof": "노션 스크랩 자동 · `/인증`"}.get(it.get("verifier"), "`/인증`")
-            rows.append({"text": it["title"], "meta": f"{h['emoji']} 습관 · {how}", "url": None,
+            how = {"mail_or_proof": " · 메일 자동", "notion_or_proof": " · 노션 스크랩 자동"}.get(it.get("verifier"), "")
+            rows.append({"text": it["title"], "meta": f"{h['emoji']} 습관{how}", "url": None,
                          "done": it.get("status") == "done"})
         elif it["type"] == "cert":
-            rows.append({"text": it["title"], "meta": f"📜 D-{it.get('dday', '?')} · `/인증`", "url": None,
+            rows.append({"text": it["title"], "meta": f"📜 D-{it.get('dday', '?')}", "url": None,
                          "done": it.get("status") == "done"})
         elif it["type"] == "apply":
             from core.applications import item_meta
@@ -138,6 +139,26 @@ def mission_view(discord_id: str, day: dt.date, items: list[dict], base_level: i
         elif it["type"] == "sql":
             rows.append({"text": it["title"], "meta": f"SQL Lv{it['level']}" if it.get("level") else "SQL",
                          "url": programmers_url(it["id"]), "done": it.get("status") == "done"})
+        else:
+            continue
+        # 공통(습관·자격증·지원)과 직무(문제·면접)로 나누고, 그 줄에서 바로 누를 버튼을 붙인다
+        row = rows[-1]
+        row["group"] = "common" if it["type"] in COMMON_TYPES else "job"
+        kind = {"habit": it.get("kind"), "scrap": "scrap", "cert": "cert"}.get(it["type"])
+        if row["done"]:
+            row["button"] = None
+        elif it["type"] == "interview":
+            row["button"] = {"custom_id": answers[-1]["custom_id"], "label": "답변"}
+        else:
+            row["button"] = {"custom_id": f"pf:{discord_id}:{day.strftime('%Y%m%d')}:{kind}", "label": "인증"} if kind else None
+    from core.jobs import JOBS
+    groups = []
+    for gid, title in (("common", "🌱 공통 미션"),
+                       ("job", "💼 직무 미션" + (f" · {JOBS[job]['label']}" if job in JOBS else ""))):
+        picked = [r for r in rows if r["group"] == gid]
+        if picked:
+            groups.append({"id": gid, "title": title, "rows": picked,
+                           "done": sum(r["done"] for r in picked), "total": len(picked)})
     return {
         "mention": discord_id,
         "title": f"📅 {day.month}/{day.day} ({WEEKDAYS[day.weekday()]}) 오늘의 미션",
@@ -146,6 +167,7 @@ def mission_view(discord_id: str, day: dt.date, items: list[dict], base_level: i
         "total": len(items),
         "time_left": time_left_text(now),
         "rows": rows,
+        "groups": groups,
         "answers": answers,
         # CS 질문이 있으면 답하기 전에 읽을 자료 버튼 (core/study.py)
         "study": f"st:{discord_id}:{day.strftime('%Y%m%d')}"
@@ -153,7 +175,7 @@ def mission_view(discord_id: str, day: dt.date, items: list[dict], base_level: i
         "empty": None if items else "오늘은 추천할 문제를 찾지 못했어요. `/등록`으로 백준 아이디와 기준 티어를 확인해 주세요.",
         "streak": streak,
         "notes": list(notes or []),  # 미션은 아니지만 알려 줄 것 (예: 면접 진행 중인 회사)
-        "footer": "풀면 자동 체크 · 면접은 아래 버튼(또는 `/면접답변`), 습관·자격증은 `/인증` · 개수 바꾸기는 `/설정`"
+        "footer": "문제는 풀면 자동 체크 · 버튼 대신 `/인증`, `/면접답변`도 돼요 · 개수 바꾸기는 `/설정`"
                   + (f" · 추천 기준 {level_to_korean(base_level)}" if base_level else ""),
     }
 

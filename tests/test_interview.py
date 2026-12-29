@@ -11,7 +11,7 @@ sys.path.insert(0, os.path.join(ROOT, "tests"))
 
 import test_discord_handler  # noqa: F401  (서명 키를 먼저 정해야 handler 모듈이 맞게 로드된다)
 from test_discord_handler import _event, handler_module as h
-from channels.discord import grade_message, interview_modal, mission_message
+from channels.discord import grade_message, interview_modal, message_text, mission_message
 from core import interview
 from core.mission import build_mission, mission_view
 
@@ -56,10 +56,10 @@ def test_todays_questions_three_tracks():
 def test_mission_rows():
     no_algo = type("C", (), {"random_problem": lambda self, q: None})()
     items = build_mission(no_algo, {"bojHandle": "a"}, D, [], interview.todays_questions(D, None))
-    msg = mission_message(mission_view("1", D, items))["content"]
-    assert "🙋 인성 · `/면접답변`" in msg and "📘 CS 기본 · `/면접답변`" in msg
+    msg = message_text(mission_message(mission_view("1", D, items)))
+    assert "· 🙋 인성" in msg and "· 📘 CS 기본" in msg
     items[0].update(status="done", score=80)
-    assert "· 🙋 인성 · 80점~~" in mission_message(mission_view("1", D, items))["content"]
+    assert "· 🙋 인성 · 80점~~" in message_text(mission_message(mission_view("1", D, items)))
 
 
 from fakes import TenancyFake  # noqa: E402
@@ -201,9 +201,9 @@ def test_answer_buttons_flow_and_weak_repeat(monkeypatch):
     repo.missions[(uid, D)] = {"items": qs}
     v = mission_view("42", D, qs)
     msg = mission_message(v)
-    btns = msg["components"][0]["components"]
-    assert [b["label"] for b in btns] == ["📘 CS 기본 답변하기", "📘 CS 기본 2 답변하기"]
-    assert btns[1]["custom_id"] == "iv:42:20261221:1"
+    job_box = msg["components"][2]  # 진행 상황 · 공통 상자 · 직무 상자
+    btns = [c["accessory"] for c in job_box["components"] if c["type"] == 9]
+    assert [(b["label"], b["custom_id"]) for b in btns] == [("답변", "iv:42:20261221:0"), ("답변", "iv:42:20261221:1")]
 
     monkeypatch.setattr(h, "_get_deps", lambda: {"repo": repo, "solvedac": None, "notion": None})
     monkeypatch.setattr(mission_mod, "today_kst", lambda: D)
@@ -233,8 +233,8 @@ def test_answer_buttons_flow_and_weak_repeat(monkeypatch):
     high = lambda prompt, spec: {"score": 90, "good": "좋아요", "missing": [], "model_answer": "", "followup": ""}  # noqa: E731
     assert interview.submit_answer("42", "cs_basic", ANSWER, repo, None, high, later, "t", index=0)["updated"]
     assert repo.due_weak(uid, later + dt.timedelta(days=30)) == []  # 통과하면 약점 목록에서 빠진다
-    done = mission_message(mission_view("42", later, retry))["components"][0]["components"][0]
-    assert done["disabled"] and done["label"].startswith("✅")
+    done = mission_message(mission_view("42", later, retry))
+    assert "✅ ~~" in message_text(done) and "iv:" not in json.dumps(done)  # 통과하면 버튼이 사라진다
 
 
 def test_buttons_only_on_bot_webhooks(monkeypatch):

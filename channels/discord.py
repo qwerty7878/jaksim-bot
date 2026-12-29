@@ -8,40 +8,95 @@ import uuid
 UA = "DiscordBot (daily-study-bot, 0.2)"
 
 
+COMPONENTS_V2 = 1 << 15  # 이 표시가 있으면 content 없이 components 만으로 메시지를 그린다
+MAX_COMPONENTS = 40  # 디스코드 한도 (안쪽 부품까지 모두 센다)
+GROUP_COLORS = {"common": 0x57F287, "job": 0x5865F2}
+
+
+def _text(content: str) -> dict:
+    return {"type": 10, "content": content}
+
+
+def _button(b: dict, style: int = 1) -> dict:
+    return {"type": 2, "style": style, "custom_id": b["custom_id"], "label": b["label"][:80]}
+
+
+def _walk(components: list[dict]):
+    for c in components:
+        yield c
+        yield from _walk(c.get("components") or [])
+        if c.get("accessory"):
+            yield c["accessory"]
+
+
+def message_text(msg: dict) -> str:
+    """메시지의 글만 모은다 (버튼을 쓸 수 없는 웹후크·테스트용)"""
+    return msg.get("content") or "\n".join(c["content"] for c in _walk(msg.get("components") or []) if c["type"] == 10)
+
+
+def _mission_row(r: dict) -> str:
+    if r["done"]:
+        return f"✅ ~~{r['text']} · {r['meta']}~~"
+    if r.get("url"):  # <> 로 감싸 링크 미리보기 박스가 안 붙게
+        return f"⬜ **[{r['text']}](<{r['url']}>)** · {r['meta']}"
+    return f"⬜ **{r['text']}** · {r['meta']}"
+
+
+def _group_box(group: dict, inline: bool) -> dict:
+    """미션 묶음 하나 = 색 띠가 있는 상자. inline 이면 줄마다 오른쪽에 버튼, 아니면 버튼을 아래에 모은다"""
+    parts, lines, later = [], [f"### {group['title']}  {group['done']}/{group['total']}"], []
+    for r in group["rows"]:
+        if r.get("button") and inline:
+            if lines:
+                parts.append(_text("\n".join(lines)))
+                lines = []
+            parts.append({"type": 9, "components": [_text(_mission_row(r))], "accessory": _button(r["button"])})
+            continue
+        if r.get("button"):
+            later.append(_button({**r["button"], "label": f"{r['button']['label']} · {r['text']}"[:40]}))
+        lines.append(_mission_row(r))
+    if lines:
+        parts.append(_text("\n".join(lines)))
+    parts += [{"type": 1, "components": later[i:i + 5]} for i in range(0, len(later), 5)]
+    return {"type": 17, "accent_color": GROUP_COLORS[group["id"]], "components": parts}
+
+
 def mission_message(view: dict) -> dict:
-    """채널 무관 미션 카드 -> 디스코드 일반 메시지 (큰 제목 + 진행 바 + 체크리스트)"""
-    lines = [
-        f"## {view['title']}",
-        f"<@{view['mention']}>  `{view['progress_bar']}` **{view['done']}/{view['total']}** · ⏰ {view['time_left']}"
-        + (f" · 🔥 {view['streak']}일 연속 중" if view.get("streak", 0) >= 1 else ""),
-        "",
-    ]
+    """채널 무관 미션 카드 -> 디스코드 메시지: 진행 상황 / 공통 미션 상자 / 직무 미션 상자 / 공부하러 가기"""
+    head = (f"## {view['title']}\n<@{view['mention']}>  `{view['progress_bar']}` **{view['done']}/{view['total']}**"
+            f" · ⏰ {view['time_left']}" + (f" · 🔥 {view['streak']}일 연속 중" if view.get("streak", 0) >= 1 else ""))
     if view["empty"]:
-        lines.append(view["empty"])
-    for r in view["rows"]:
-        if r["done"]:
-            lines.append(f"✅ ~~{r['text']} · {r['meta']}~~")
-        elif r.get("url"):
-            # <> 로 감싸 링크 미리보기 박스가 안 붙게
-            lines.append(f"⬜ **[{r['text']}](<{r['url']}>)** · {r['meta']}")
-        else:
-            lines.append(f"⬜ **{r['text']}** · {r['meta']}")
-    if view.get("notes"):
-        lines.append("")
-        lines += view["notes"]
-    lines.append(f"-# {view['footer']}")
-    msg = {
-        "content": "\n".join(lines),
-        "allowed_mentions": {"users": [view["mention"]]},  # 등록한 사용자만 멘션
-    }
-    buttons = [{"type": 2, "style": 3 if a["done"] else 1, "custom_id": a["custom_id"], "label": a["label"][:80],
-                "disabled": a["done"]} for a in view.get("answers") or []]
-    if buttons:  # 면접 질문마다 [답변하기] (한 줄에 5개까지, 최대 5줄)
-        msg["components"] = [{"type": 1, "components": buttons[i:i + 5]} for i in range(0, min(len(buttons), 25), 5)]
-    if view.get("study") and len(msg.get("components", [])) < 5:
-        msg.setdefault("components", []).append({"type": 1, "components": [
-            {"type": 2, "style": 2, "custom_id": view["study"], "label": "공부하러 가기", "emoji": {"name": "📚"}}]})
-    return msg
+        head += f"\n\n{view['empty']}"
+    tail = [_text("\n".join([*(view.get("notes") or []), f"-# {view['footer']}"]))]
+    if view.get("study"):  # 미션과 섞이지 않게 상자 밖에 따로 둔다. 누르면 나만 보이는 자료 화면이 열린다
+        tail.append({"type": 1, "components": [{**_button({"custom_id": view["study"], "label": "공부하러 가기"}, style=2),
+                                                "emoji": {"name": "📚"}}]})
+    # 항목이 많아 부품 한도를 넘으면 직무 미션부터 버튼을 상자 아래로 모은다
+    for compact in ((), ("job",), ("job", "common")):
+        comps = [_text(head), *[_group_box(g, g["id"] not in compact) for g in view["groups"]], *tail]
+        if sum(1 for _ in _walk(comps)) <= MAX_COMPONENTS:
+            break
+    return {"flags": COMPONENTS_V2, "components": comps,
+            "allowed_mentions": {"users": [view["mention"]]}}  # 등록한 사용자만 멘션
+
+
+def proof_modal(kind: str) -> dict:
+    """미션의 [인증] 버튼 -> 입력 창. 사진 인증은 사진 올리기 칸, 스크랩은 링크와 요약"""
+    from core.proof import KINDS, MIN_SUMMARY_CHARS, PHOTO_KINDS
+    k = KINDS[kind]
+    if kind in PHOTO_KINDS:
+        hint = {"wake": "지금 시각이 보이는 시계나 잠금화면", "apply": "지원 완료 화면", "exercise": "운동 기록이나 운동 중인 사진",
+                "cert": "문제집·노트·강의 화면"}.get(kind, "인증 사진")
+        comps = [{"type": 18, "label": "사진", "description": f"{hint} (큰 사진도 그대로 올리면 돼요)",
+                  "component": {"type": 19, "custom_id": "photo", "min_values": 1, "max_values": 1, "required": True}}]
+    else:
+        comps = [{"type": 18, "label": "기사·블로그 링크",
+                  "component": {"type": 4, "custom_id": "link", "style": 1, "required": True, "max_length": 500,
+                                "placeholder": "https://"}},
+                 {"type": 18, "label": "내 요약", "description": f"{MIN_SUMMARY_CHARS}자 이상, 3문장 정도",
+                  "component": {"type": 4, "custom_id": "summary", "style": 2, "required": True,
+                                "min_length": MIN_SUMMARY_CHARS, "max_length": 1500}}]
+    return {"type": 9, "data": {"custom_id": f"proof:{kind}", "title": f"{k['emoji']} {k['label']} 인증", "components": comps}}
 
 
 def onboarding_message(view: dict) -> dict:
@@ -211,7 +266,7 @@ def modal_values(data: dict) -> dict:
         inner = c.get("components") or ([c["component"]] if c.get("component") else [])
         for x in inner:
             if x.get("custom_id"):
-                out[x["custom_id"]] = x.get("value", "")
+                out[x["custom_id"]] = x.get("values", []) if x.get("type") == 19 else x.get("value", "")  # 19: 파일 ID 목록
     return out
 
 
@@ -284,7 +339,8 @@ def _components_for(webhook_url: str, payload: dict) -> tuple[dict, str]:
     if "components" not in payload:
         return payload, ""
     if webhook_url == os.environ.get("DISCORD_WEBHOOK_URL"):
-        return {k: v for k, v in payload.items() if k != "components"}, ""
+        plain = {k: v for k, v in payload.items() if k not in ("components", "flags")}
+        return {**plain, "content": message_text(payload)[:1990]}, ""
     return payload, "&with_components=true"
 
 
@@ -315,6 +371,8 @@ def post(webhook_url: str, payload: dict) -> str:
 
 
 def edit(webhook_url: str, message_id: str, payload: dict) -> None:
+    if payload.get("flags", 0) & COMPONENTS_V2 and webhook_url != os.environ.get("DISCORD_WEBHOOK_URL"):
+        payload = {**payload, "content": None}  # 예전 모양(content)으로 보낸 메시지는 비워야 새 모양으로 바뀐다
     if webhook_url.startswith("dm:"):
         from channels.discord_bot import BotClient
         bot = BotClient()

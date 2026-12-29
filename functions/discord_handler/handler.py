@@ -24,6 +24,7 @@ from nacl.exceptions import BadSignatureError
 from nacl.signing import VerifyKey
 
 from core.commands import handle_command
+from core.jobs import job_of
 
 _VERIFY_KEY = VerifyKey(bytes.fromhex(os.environ["DISCORD_PUBLIC_KEY"]))
 
@@ -100,7 +101,7 @@ def _run_interview_submit(job: dict, notion=None, ask=None, edit=None) -> str | 
         url = webhook_for(_get_deps()["repo"], p, os.environ.get("DISCORD_WEBHOOK_URL"))
         if url:
             view = mission_view(job["discord_id"], today_kst(), m["items"], int(p.get("baseLevel") or 0) or None,
-                                streak=int(p.get("streak") or 0), notes=m.get("notes"))
+                                streak=int(p.get("streak") or 0), job=job_of(p), notes=m.get("notes"))
             (edit or discord.edit)(url, m["messageId"], discord.mission_message(view))
     text = discord.grade_message(out["view"])
     if out["view"].get("score") is not None and not out["view"]["passed"]:  # 통과 못 한 질문에만 '해설 보기'
@@ -138,7 +139,7 @@ def _rerender_mission(discord_id: str, edit=None) -> None:
         if not (mission and mission.get("messageId") and url):
             return
         view = mission_view(discord_id, today_kst(), mission["items"], int(profile.get("baseLevel") or 0) or None,
-                            streak=int(profile.get("streak") or 0), notes=mission.get("notes"))
+                            streak=int(profile.get("streak") or 0), job=job_of(profile), notes=mission.get("notes"))
         (edit or discord.edit)(url, mission["messageId"], discord.mission_message(view))
     except Exception as e:
         print(json.dumps({"level": "warn", "rerender": repr(e)}))
@@ -236,7 +237,7 @@ def _start_welcome(interaction: dict, context) -> bool:
 
 def _component(interaction: dict, base_url: str, context=None) -> dict:
     """/시작 체크리스트와 허브(시작 채널·모집글)의 버튼·메뉴"""
-    from core.jobs import FAMILIES, JOBS, family_of, job_of
+    from core.jobs import FAMILIES, JOBS, family_of
     data, discord_id = interaction.get("data", {}), _user_id(interaction)
     cid = data.get("custom_id", "")
     value = (data.get("values") or [""])[0]
@@ -282,6 +283,20 @@ def _component(interaction: dict, base_url: str, context=None) -> dict:
         if item.get("status") == "done":
             return _ephemeral(f"이미 통과한 질문이에요 ({item.get('score', '-')}점).")
         return interview_modal(item["track"], label, item["title"], i)
+
+    # ── 미션 메시지의 [인증] 버튼: pf:<주인 디스코드 ID>:<YYYYMMDD>:<종류> ──
+    if cid.startswith("pf:"):
+        from channels.discord import proof_modal
+        from core.mission import today_kst
+        from core.proof import KINDS
+        _, owner, ymd, kind = (cid.split(":") + ["", "", ""])[:4]
+        if owner != discord_id:
+            return _ephemeral("본인 미션만 인증할 수 있어요.")
+        if ymd != today_kst().strftime("%Y%m%d"):
+            return _ephemeral("지난 미션이에요. 오늘 미션 메시지의 버튼을 눌러 주세요.")
+        if kind not in KINDS:
+            return _ephemeral("인증 종류를 찾지 못했어요. `/인증`으로 해 주세요.")
+        return proof_modal(kind)
 
     # ── 미션 메시지의 [공부하러 가기]: st:<주인 디스코드 ID>:<YYYYMMDD>. 읽기만 하므로 지난 미션도 볼 수 있다 ──
     if cid.startswith("st:"):
@@ -628,7 +643,7 @@ def github_push(headers: dict, body: str, repo, send_edit=None, send_post=None, 
     webhook_url = webhook_for(repo, profile, os.environ.get("DISCORD_WEBHOOK_URL"))
     if webhook_url and profile.get("discordId"):
         view = mission_view(profile["discordId"], day, items, int(profile.get("baseLevel") or 0) or None,
-                            streak=int(profile.get("streak") or 0), notes=mission.get("notes"))
+                            streak=int(profile.get("streak") or 0), job=job_of(profile), notes=mission.get("notes"))
         if mission.get("messageId"):
             send_edit(webhook_url, mission["messageId"], discord.mission_message(view))
         if newly and view["done"] == view["total"]:
@@ -894,6 +909,13 @@ def handler(event, context):
             _, _, job_id, kind = data["custom_id"].split(":", 3)
             return _response(200, _defer_job(interaction, "hub_create", context, job=job_id, kind=kind,
                                              fields={k: values.get(k, "") for k in ("name", "capacity", "period", "mode", "intro")}))
+        if data.get("custom_id", "").startswith("proof:"):  # 미션의 [인증] 버튼에서 연 입력 창
+            files = (data.get("resolved") or {}).get("attachments") or {}
+            att = files.get(str((values.get("photo") or [""])[0]))
+            return _response(200, _defer_job(
+                interaction, "proof", context,
+                options={"종류": data["custom_id"].split(":", 1)[1], "링크": values.get("link", ""), "내용": values.get("summary", "")},
+                attachment={"url": att.get("url"), "content_type": att.get("content_type")} if att else None))
         if data.get("custom_id") == "onb:boj":  # solved.ac 조회가 있어 '나중에 고치기'로 답한다
             options = {"백준아이디": values.get("boj", "").strip()}
             if values.get("tier", "").strip():

@@ -17,6 +17,7 @@ import os
 
 from channels import discord
 from core.daily import judge as judge_items, next_streak, remind_view, summary_view
+from core.jobs import job_of
 from core.mission import KST, build_mission, mission_view, today_kst
 from core.recommend import load_sql_problems, pick_algorithm
 from core.solvedac import SolvedAcError
@@ -155,7 +156,7 @@ def morning(repo, client, webhook_url: str, force: bool = False, send=discord.po
             notes = certs.notes(profile.get("certs") or [], day) + notes
             repo.save_mission(user_id, day, items, notes)
             view = mission_view(profile["discordId"], day, items, int(profile.get("baseLevel") or 0) or None,
-                                streak=int(profile.get("streak") or 0), notes=notes)
+                                streak=int(profile.get("streak") or 0), job=job_of(profile), notes=notes)
             message_id = send(group["webhook"], discord.mission_message(view))
             repo.set_mission_message(user_id, day, message_id)  # 푼 문제가 생기면 이 메시지를 고친다
             sent += 1
@@ -193,7 +194,7 @@ def reroll(repo, client, webhook_url: str, edit=discord.edit) -> dict:
                 mission = repo.get_mission(user_id, day) or mission  # 그 사이 완료된 항목까지 반영해 그린다
                 if mission.get("messageId"):
                     view = mission_view(profile["discordId"], day, mission["items"], int(profile.get("baseLevel") or 0) or None,
-                                        streak=int(profile.get("streak") or 0), notes=mission.get("notes"))
+                                        streak=int(profile.get("streak") or 0), job=job_of(profile), notes=mission.get("notes"))
                     edit(group["webhook"], mission["messageId"], discord.mission_message(view))
                     redrawn += 1
             except (SolvedAcError, OSError, KeyError) as e:

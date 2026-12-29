@@ -9,6 +9,7 @@ sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 
 from core import applications as ap  # noqa: E402
+from channels.discord import message_text  # noqa: E402
 from core.commands import handle_command  # noqa: E402
 from core.notion import database_id_from  # noqa: E402
 from fakes import TenancyFake  # noqa: E402
@@ -185,7 +186,7 @@ def test_morning_adds_apply_items_and_notes(monkeypatch):
     assert [i["title"] for i in items if i["type"] == "apply"] == ["지원서 제출", "지원서 제출"]
     # 1일1지원 습관이 켜져 있으면 /지원설정의 하루 목표 항목은 겹치니 빠진다
     assert [i["kind"] for i in items if i["type"] == "habit"] == ["wake", "apply", "exercise", "scrap"]
-    content = posts[0]["content"]
+    content = message_text(posts[0])
     assert "📮 마감 임박 1곳 (D-3)" in content and "📮 지원 · D-day" in content
     assert "토스" not in content and "아이티아이즈" not in content  # 스터디 채널에 회사 이름 노출 금지
     # 진행 바는 전체 개수 기준 (면접 항목 때문에 개수가 덮어써지던 버그 회귀 방지)
@@ -193,12 +194,12 @@ def test_morning_adds_apply_items_and_notes(monkeypatch):
 
 
 def test_progress_count_not_overwritten_by_interview_row():
-    from channels.discord import mission_message
+    from channels.discord import message_text, mission_message
     from core.mission import mission_view
     items = [{"type": "algorithm", "id": 1, "title": "a", "level": 8, "status": "done"},
              {"type": "interview", "track": "cs_basic", "title": "q", "status": "todo"}]
     v = mission_view("1", D, items)
-    assert v["done"] == 1 and v["total"] == 2 and "**1/2**" in mission_message(v)["content"]
+    assert v["done"] == 1 and v["total"] == 2 and "**1/2**" in message_text(mission_message(v))
 
 
 def test_remind_shows_apply_row_with_notion_link():

@@ -237,6 +237,7 @@ def test_reroll_changes_only_unsolved_algorithm_problems(repo, monkeypatch):
         def random_problem(self, q):
             Client.n += 1
             return {"id": Client.n, "title": f"새 {Client.n}", "level": 10}
+    from channels.discord import message_text
     edits = []
     out = sched.reroll(repo, Client(), HOOK_A, edit=lambda url, mid, msg: edits.append((mid, msg)))
     m = repo.get_mission(uid, D)
@@ -244,7 +245,7 @@ def test_reroll_changes_only_unsolved_algorithm_problems(repo, monkeypatch):
     assert [it["id"] for it in m["items"]] == [1, 102, 103, 9, 71] and m["items"][1]["title"] == "새 102"
     assert [it["status"] for it in m["items"]] == ["done", "todo", "todo", "done", "todo"]
     assert m["messageId"] == "MSG" and m["notes"] == ["메모"] and m["items"][3] == {**items[3]}
-    assert len(edits) == 1 and edits[0][0] == "MSG" and "새 103" in edits[0][1]["content"]
+    assert len(edits) == 1 and edits[0][0] == "MSG" and "새 103" in message_text(edits[0][1])
     assert edits[0][1]["components"][-1]["components"][0]["custom_id"] == "st:1:20261221"  # 공부하러 가기 버튼
 
     class Empty:

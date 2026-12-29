@@ -43,7 +43,7 @@ def test_button_shows_materials_only_to_owner(monkeypatch):
     monkeypatch.setattr(h, "_get_deps", lambda: {"repo": repo})
     rows = discord.mission_message(mission_view("42", D, ITEMS))["components"]
     cid = rows[-1]["components"][0]["custom_id"]
-    assert cid == "st:42:20261226" and len(rows) == 2
+    assert cid == "st:42:20261226" and rows[-1]["type"] == 1
 
     def click(who, c=cid):
         return json.loads(h.handler(_event({"type": 3, "application_id": "a", "token": "t",
@@ -63,7 +63,7 @@ def test_button_shows_materials_only_to_owner(monkeypatch):
 def test_all_passed_shows_everything_and_no_button_without_cs():
     assert len(study.materials([{**i, "status": "done"} for i in ITEMS])) == 4
     assert mission_view("42", D, ITEMS[:1])["study"] is None
-    assert len(discord.mission_message(mission_view("42", D, ITEMS[:1]))["components"]) == 1
+    assert "st:" not in json.dumps(discord.mission_message(mission_view("42", D, ITEMS[:1])))
 
 
 def test_message_fits_discord_limit():

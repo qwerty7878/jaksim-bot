@@ -9,6 +9,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 
+from channels.discord import message_text  # noqa: E402
 from fakes import TenancyFake  # noqa: E402
 
 D = dt.date(2026, 12, 21)
@@ -100,7 +101,7 @@ def test_github_push_keeps_concurrent_completion_and_renders_latest(monkeypatch)
                                                 send_post=lambda *a: None)
     assert status == 200 and res["updated"] == 1
     assert repo.statuses() == ["done", "done"]
-    assert "**2/2**" in edits[0][2]["content"]  # 메시지도 다른 요청이 완료한 습관까지 반영
+    assert "**2/2**" in message_text(edits[0][2])  # 메시지도 다른 요청이 완료한 습관까지 반영
 
 
 def test_save_item_changes_writes_only_changed_fields():

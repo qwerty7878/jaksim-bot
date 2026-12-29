@@ -177,7 +177,8 @@ def test_mission_view_card():
     assert v["title"] == "📅 12/19 (토) 오늘의 미션"
     assert v["progress_bar"] == "▰▱" and (v["done"], v["total"]) == (1, 2)
     assert v["time_left"] == "15시간 남음"
-    assert v["rows"][0] == {"text": "콜라츠 추측", "meta": "실버3", "url": "https://www.acmicpc.net/problem/6615", "done": True}
+    assert v["rows"][0] == {"text": "콜라츠 추측", "meta": "실버3", "url": "https://www.acmicpc.net/problem/6615", "done": True,
+                            "group": "job", "button": None}
     assert "골드3" in v["footer"]
 
 
