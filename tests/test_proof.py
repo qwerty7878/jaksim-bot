@@ -110,3 +110,13 @@ def test_proof_refunds_quota_when_ai_fails_and_skips_quota_for_bad_input():
     job["attachment"] = None  # 사진이 없으면 AI 횟수를 쓰지 않는다
     assert "사진" in H.run_proof(job, repo=repo, vision=broken, now=at(8, 0))
     assert getattr(repo, "_ai", 0) == 0
+
+
+def test_proof_tells_user_to_change_unreadable_photo():
+    from core.review import ReviewError
+    repo = HubRepoFake()
+
+    def bad(u):
+        raise ReviewError("bad_image", "image/heic 10바이트")
+    out = H.run_proof(_job("wake"), repo=repo, download=bad, now=at(8, 0))
+    assert "다른 사진" in out and "잠시 후" not in out and repo._ai == 0

@@ -478,8 +478,13 @@ def run_proof(job: dict, repo=None, vision=None, ask=None, download=None, now=No
             result = (ask or review.ask_ai)(proof.scrap_prompt(url, title, summary), spec=proof.SCRAP_SPEC)
             ok, reason = proof.judge_scrap(result)
     except (review.ReviewError, OSError) as e:  # AI 실패·사진 내려받기 실패
-        print(json.dumps({"level": "error", "proof": getattr(e, "code", type(e).__name__)}))
+        code = getattr(e, "code", type(e).__name__)
+        # 사진 문제는 크기·형식을 함께 남긴다 (사진 주소는 남기지 않는다)
+        detail = {"detail": str(e)[:200]} if code in ("too_large", "bad_image") else {}
+        print(json.dumps({"level": "error", "proof": code, **detail}, ensure_ascii=False))
         repo.refund_ai_quota(uid, day)  # 확인을 못 했으니 하루 횟수를 돌려준다
+        if detail:  # 같은 사진을 다시 올려도 실패하므로 '잠시 후 다시'라고 하지 않는다
+            return "이 사진은 열 수 없어요. 화면을 캡처한 사진이나 다른 사진으로 올려 주세요."
         return "AI 확인 중 문제가 생겼어요. 잠시 후 다시 인증해 주세요."
     if not ok:
         return f"❌ 인증되지 않았어요: {reason}"

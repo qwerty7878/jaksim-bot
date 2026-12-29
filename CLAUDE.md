@@ -6,7 +6,7 @@
 ## 구조
 - `core/` 채널과 무관한 로직 (미션, 판정, 면접 채점, 스터디·역할·한도 `tenancy.py`, 저장소 `repo.py`)
   - 직무 체계 `jobs.py`, 직무별 미션 팩 `packs.py`, 직무 면접 질문 생성 `jobq.py`
-  - 인증 확인 규칙 `proof.py` + 사진 AI `vision.py`, 활동 점수·레벨 `levels.py`
+  - 인증 확인 규칙 `proof.py` + 사진 AI `vision.py`(큰 사진·HEIC는 봇이 긴 변 2048px JPEG로 줄여 보냄), 활동 점수·레벨 `levels.py`
   - 노션 지원 현황 `applications.py`, 채용 메일 분류 `mailparse.py`, solved.ac 확인 `verify.py`
   - 지원 현황 DB의 '지원일' 속성: 메일 연동이 처음 돌 때 봇이 DB에 추가하고(`applyDateProp`), 지원 완료 메일의 날짜를 넣는다. 1일1지원·주간 지원 수는 '지원일' > 메일로 확인한 날(봇 DB `APPLYDAY#<페이지 ID>`) > 페이지 만든 날 순서로 세고, 오늘 받은 지원 메일은 이미 있는 회사여도 오늘 1일1지원으로 체크한다 (backfill로 들어온 지난 메일은 기록만, 불합격·면접 메일로 처음 만든 행은 지원한 날을 모르므로 세지 않음). 사용자가 노션 열을 지울 수 있으므로 봇은 DB에 실제로 있는 열에만 쓰고, '제출 여부' 열이 없으면 적힌 곳을 모두 지원한 곳으로 본다
   - 개인 설정 `settings.py` (`/설정`): 알고리즘·SQL·면접 트랙별 개수, 기본 습관, 기상 시각, 혼자 하기. 우선순위는 스터디 종류 최소 기준 > 개인 설정 > 직무 팩 기본값
@@ -44,7 +44,7 @@
 - tfvars에 어떤 키가 있는지 확인할 때는 `grep -c '^\s*키\s*='` 처럼 개수만 센다.
 
 ## 작업 방식
-- 테스트: `python -m pytest -q` (필요 패키지: `pip install pynacl pytest boto3 "moto[dynamodb]"`). 코드를 바꾸면 항상 돌린다.
+- 테스트: `python -m pytest -q` (필요 패키지: `pip install pynacl pytest boto3 "moto[dynamodb]" pillow pillow-heif`). 코드를 바꾸면 항상 돌린다.
 - 빌드: `./scripts/build.sh` (Lambda용 Linux 휠을 받는다)
 - 인프라 변경(환경변수·IAM·스케줄)은 `build.sh` 후 로컬 `terraform plan` → 승인 → `apply`, 코드 변경은 main push로 배포.
 - push 뒤 Actions(test · secrets-scan · deploy)가 초록인지, 명령이 바뀌었으면 등록 로그를 확인한다.
