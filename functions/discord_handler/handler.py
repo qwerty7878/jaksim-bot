@@ -17,6 +17,7 @@
 import base64
 import json
 import os
+import time
 import urllib.request
 
 from nacl.exceptions import BadSignatureError
@@ -499,12 +500,14 @@ def run_proof(job: dict, repo=None, vision=None, ask=None, download=None, now=No
 
 def _run_deferred(job: dict) -> dict:
     if job.get("name", "").startswith("hub_") or job.get("name") == "proof":
+        started = time.monotonic()
         try:
             content = run_proof(job) if job["name"] == "proof" else _run_hub(job)
         except Exception as e:
             print(json.dumps({"level": "error", "command": job.get("name"), "error": repr(e)}))
             content = "처리 중 문제가 생겼어요. 잠시 후 다시 시도해 주세요. (봇 권한: 채널·웹후크·스레드 관리가 필요해요)"
         _edit_original(job["application_id"], job["token"], content)
+        print(json.dumps({"level": "info", "command": job["name"], "total_s": round(time.monotonic() - started, 1)}))
         return {"ok": True}
     if job.get("name") == "welcome_member":  # 직무 선택 뒤: 역할 + 내 미션방 -> 시작하기 화면에 결과 표시
         from channels import hub

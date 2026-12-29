@@ -26,13 +26,18 @@ SMALL_MEMORY_HEIC_PIXELS = 25_000_000  # 48MP HEIC는 600MB쯤 써서 Lambda 102
 
 
 def download(url: str, timeout: float = 10.0) -> tuple[bytes, str]:
+    started = time.monotonic()
     req = urllib.request.Request(url, headers={"User-Agent": "jaksim-bot/0.2"})
     with urllib.request.urlopen(req, timeout=timeout) as res:
         data = res.read(MAX_DOWNLOAD_BYTES + 1)
         mime = res.headers.get("Content-Type", "image/jpeg").split(";")[0].strip().lower()
     if len(data) > MAX_DOWNLOAD_BYTES:
         raise ReviewError("too_large", f"{mime} {MAX_DOWNLOAD_BYTES}바이트 초과")
-    return shrink(data, mime)
+    received = time.monotonic()
+    small, small_mime = shrink(data, mime)
+    print(json.dumps({"level": "info", "photo": mime, "bytes": len(data), "sent_bytes": len(small),
+                      "download_s": round(received - started, 1), "shrink_s": round(time.monotonic() - received, 1)}))
+    return small, small_mime
 
 
 def _pixel_limit(img) -> int:
@@ -84,7 +89,8 @@ def _openai(prompt: str, image: bytes, mime: str, spec: dict, timeout: float) ->
                 {"type": "text", "text": prompt},
                 {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}}]}],
             "response_format": {"type": "json_schema", "json_schema": {
-                "name": "structured", "strict": True, "schema": openai_schema(spec)}}}
+                "name": "structured", "strict": True, "schema": openai_schema(spec)}},
+            "reasoning_effort": "low"}  # 보이는 것만 확인하면 돼서 깊게 생각할 필요 없음 (빠르고 저렴)
     data = _post(OPENAI_URL, body, {"Authorization": f"Bearer {os.environ['OPENAI_API_KEY']}"}, timeout)
     return json.loads(data["choices"][0]["message"]["content"])
 
@@ -110,9 +116,13 @@ def ask_vision(prompt: str, image: bytes, mime: str, spec: dict, timeout: float 
         except ReviewError as e:
             last = e
             break
+        started = time.monotonic()
         try:
-            return (_openai if name == "openai" else _gemini)(prompt, image, mime, spec, attempt)
+            result = (_openai if name == "openai" else _gemini)(prompt, image, mime, spec, attempt)
+            print(json.dumps({"level": "info", "vision": name, "seconds": round(time.monotonic() - started, 1)}))
+            return result
         except (urllib.error.URLError, TimeoutError, KeyError, IndexError, ValueError) as e:
-            print(json.dumps({"level": "warn", "vision": name, "error": repr(e)[:200]}))
+            print(json.dumps({"level": "warn", "vision": name, "seconds": round(time.monotonic() - started, 1),
+                              "error": repr(e)[:200]}))
             last = ReviewError("vision_failed", repr(e))
     raise last

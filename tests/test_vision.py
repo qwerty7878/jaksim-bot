@@ -83,3 +83,16 @@ def test_heic_limit_follows_lambda_memory(monkeypatch):
     assert e.value.code == "too_large"
     monkeypatch.setenv("AWS_LAMBDA_FUNCTION_MEMORY_SIZE", "1024")
     assert vision.shrink(raw, "image/heic")[1] == "image/jpeg"
+
+
+def test_openai_photo_call_uses_low_effort_and_logs_time(monkeypatch, capsys):
+    sent = {}
+    monkeypatch.setenv("OPENAI_API_KEY", "k")
+    monkeypatch.setenv("AI_PROVIDERS", "openai")
+
+    def post(url, body, headers, timeout):
+        sent.update(body)
+        return {"choices": [{"message": {"content": '{"ok": "yes"}'}}]}
+    monkeypatch.setattr(vision, "_post", post)
+    assert vision.ask_vision("p", b"img", "image/png", {"ok": "string"}) == {"ok": "yes"}
+    assert sent["reasoning_effort"] == "low" and '"seconds"' in capsys.readouterr().out
