@@ -215,7 +215,7 @@ def study_message(materials: list[dict]) -> dict:
         embeds.append({"title": title, "description": text, "color": 0x5865F2})
         total += len(title) + len(text)
     return {"content": "## 📚 공부하러 가기\n읽고 나서 미션 메시지의 답변하기 버튼을 눌러 주세요.\n"
-                       "-# 공개 저장소에서 찾은 글이라 질문과 조금 다를 수 있어요. 노션 링크는 열람 권한이 있어야 열려요",
+                       "-# 공개 저장소에서 찾은 글이라 질문과 조금 다를 수 있어요",
             "embeds": embeds, "allowed_mentions": {"parse": []}}
 
 
