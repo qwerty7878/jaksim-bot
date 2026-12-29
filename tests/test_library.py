@@ -19,7 +19,8 @@ GID = "G1"
 
 def _repo():
     repo = HubRepoFake()
-    repo.list_guild_configs = lambda: [{"guildId": GID, "lounges": {"dev": "F1"}}, {"guildId": "G2"}]
+    cfg = {"guildId": GID, "lounges": {"dev": "F1"}, "loungeTags": {"dev": {"공부자료": "T9"}}}
+    repo.list_guild_configs = lambda: [cfg, {"guildId": "G2"}]
     return repo
 
 
@@ -120,3 +121,20 @@ def test_saved_library_survives_real_database_types(monkeypatch):
         assert _run(repo, FakeBot())["created"] == 9 and _run(repo, FakeBot())["same"] == 9
         assert len(repo.list_guild_configs()) == 1
         assert library.link_for(repo.get_library(GID), GID, {"id": 41})["category"] == "네트워크"
+
+
+def test_tag_is_added_once_and_applied_to_existing_posts():
+    repo, bot = _repo(), FakeBot()
+    _run(repo, bot)
+    assert all(c[4] == ["T9"] for c in bot.of("post"))  # 새 글에는 바로 붙인다
+    cfg = repo.list_guild_configs()[0]
+    cfg["loungeTags"] = {"dev": {"기술블로그": "T1"}}  # 태그가 생기기 전 상태
+    bot = FakeBot()
+    out = _run(repo, bot)
+    forum, *threads = bot.of("edit_channel")
+    assert [t["name"] for t in forum[2]["available_tags"]] == ["기술블로그", "공부자료"]
+    assert forum[2]["available_tags"][0]["id"] == "T1"  # 기존 태그는 그대로
+    new = cfg["loungeTags"]["dev"]["공부자료"]
+    assert out["tagged"] == 9 and out["same"] == 9 and all(t[2]["applied_tags"] == [new] for t in threads)
+    again = FakeBot()
+    assert _run(repo, again)["tagged"] == 0 and again.calls == []

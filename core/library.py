@@ -12,6 +12,7 @@ import urllib.parse
 from core.interview import load_bank
 from core.study import load_links
 
+TAG, TAG_EMOJI = "공부자료", "📚"  # 멤버가 직접 공유하는 글에도 고를 수 있다
 FAMILY = "dev"  # 이 직군의 라운지에만 올린다
 EMOJI = {"자바": "☕", "스프링·웹": "🌱", "네트워크": "🌐", "데이터베이스": "🗄️", "운영체제": "🖥️", "객체지향·설계": "🧩",
          "자료구조": "🧱", "알고리즘": "🧮", "컴퓨터 구조": "⚙️"}
@@ -58,12 +59,31 @@ def _hash(post: dict) -> str:
     return hashlib.sha256(json.dumps([post["title"], post["messages"]], ensure_ascii=False).encode()).hexdigest()[:16]
 
 
-def _publish(bot, forum_id: str, post: dict, saved: dict, save, sleep) -> str:
+def ensure_tag(repo, bot, cfg: dict) -> str | None:
+    """라운지에 '공부자료' 태그가 없으면 만든다 (기존 태그는 그대로). 실패해도 글은 올린다"""
+    tags = (cfg.get("loungeTags") or {}).get(FAMILY) or {}
+    if tags.get(TAG):
+        return tags[TAG]
+    forum_id = cfg["lounges"][FAMILY]
+    try:
+        current = bot.get_channel(forum_id).get("available_tags") or []
+        if not any(t["name"] == TAG for t in current):
+            current = bot.edit_channel(forum_id, available_tags=[
+                *current, {"name": TAG, "emoji_name": TAG_EMOJI}])["available_tags"]
+    except Exception as e:
+        print(json.dumps({"level": "warn", "library_tag": repr(e)[:200]}, ensure_ascii=False))
+        return None
+    cfg["loungeTags"] = {**(cfg.get("loungeTags") or {}), FAMILY: {t["name"]: t["id"] for t in current}}
+    repo.save_guild_config(cfg["guildId"], cfg)
+    return cfg["loungeTags"][FAMILY].get(TAG)
+
+
+def _publish(bot, forum_id: str, post: dict, saved: dict, save, sleep, tag: str | None = None) -> str:
     """글 하나를 올리거나 고친다. 중간에 멈춰도 이어서 할 수 있게 메시지마다 save 한다"""
     new = not saved.get("threadId")
     if new:
-        tid = bot.start_forum_post(forum_id, post["title"], post["messages"][0], [])["id"]
-        saved.update(threadId=tid, messageIds=[tid])  # 포럼 글은 스레드 ID = 첫 메시지 ID
+        tid = bot.start_forum_post(forum_id, post["title"], post["messages"][0], [tag] if tag else [])["id"]
+        saved.update(threadId=tid, messageIds=[tid], tag=tag)  # 포럼 글은 스레드 ID = 첫 메시지 ID
         save()
     else:
         bot.edit_channel(saved["threadId"], archived=False)  # 오래돼 보관된 글은 열어야 고칠 수 있다
@@ -86,7 +106,7 @@ def _publish(bot, forum_id: str, post: dict, saved: dict, save, sleep) -> str:
 
 def run(repo, bot, sleep=time.sleep) -> dict:
     """허브마다 개발 라운지에 분야별 글을 올리거나 고친다"""
-    count = {"created": 0, "updated": 0, "same": 0, "failed": 0}
+    count = {"created": 0, "updated": 0, "same": 0, "failed": 0, "tagged": 0}
     posts = build()
     for cfg in repo.list_guild_configs():
         forum_id = (cfg.get("lounges") or {}).get(FAMILY)
@@ -94,19 +114,29 @@ def run(repo, bot, sleep=time.sleep) -> dict:
             continue
         gid = cfg["guildId"]
         lib = repo.get_library(gid)
+        tag = ensure_tag(repo, bot, cfg)
         for post in posts:
             saved = lib.setdefault(post["category"], {})
+            if tag and saved.get("threadId") and saved.get("tag") != tag:  # 태그가 생기기 전에 올린 글
+                try:
+                    bot.edit_channel(saved["threadId"], archived=False, applied_tags=[tag])
+                    saved["tag"] = tag
+                    repo.save_library(gid, lib)
+                    count["tagged"] += 1
+                except Exception as e:
+                    print(json.dumps({"level": "warn", "library_tag": post["category"], "error": repr(e)[:200]}, ensure_ascii=False))
+                sleep(SEND_GAP)
             if saved.get("hash") == _hash(post):
                 count["same"] += 1
                 continue
             try:
                 try:
-                    result = _publish(bot, forum_id, post, saved, lambda: repo.save_library(gid, lib), sleep)
+                    result = _publish(bot, forum_id, post, saved, lambda: repo.save_library(gid, lib), sleep, tag)
                 except Exception as e:
                     if getattr(e, "status", None) != 404 or not saved.get("threadId"):
                         raise
                     saved.clear()  # 사람이 글을 지웠으면 새로 올린다
-                    result = _publish(bot, forum_id, post, saved, lambda: repo.save_library(gid, lib), sleep)
+                    result = _publish(bot, forum_id, post, saved, lambda: repo.save_library(gid, lib), sleep, tag)
                 count[result] += 1
             except Exception as e:
                 count["failed"] += 1

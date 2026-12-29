@@ -250,8 +250,14 @@ class FakeBot:
     def edit_message(self, c, m, payload):
         self.calls.append(("edit_message", c, m, payload))
 
+    tags = [{"id": "T1", "name": "기술블로그", "emoji_name": "📰"}]  # 포럼에 이미 있는 태그
+
+    def get_channel(self, c):
+        return {"id": c, "available_tags": self.tags}
+
     def edit_channel(self, c, **f):
         self.calls.append(("edit_channel", c, f))
+        return {"id": c, "available_tags": [{"id": self._id(), **t} for t in f.get("available_tags") or []]}
 
     def create_webhook(self, c, name="x"):
         self.calls.append(("webhook", c))
